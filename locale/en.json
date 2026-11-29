@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Rust engineering style guide",
+    "description": "Registers a low-token, progressive-disclosure Rust engineering skill in DeepSeek Harness. It triggers when writing, reviewing, refactoring or debugging Rust code, designing APIs, handling errors, or using unsafe/FFI, and can inject a cargo fmt/clippy reminder in Rust workspaces. Enable it to get style and safety guardrails while coding."
+  }
+}

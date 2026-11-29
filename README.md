@@ -75,7 +75,7 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 | `enum` 定义 | 8 | 1 |
 | 编译/格式/lint | 全部通过（含 pedantic） | 全部通过 |
 
-技能直接注入的上下文约 1,300–1,800 tokens；包括额外验证与返工在内的完整行为链总 token 消耗更高。详见 GitHub Release v1.0.0 的说明。
+技能直接注入的上下文约 1,300–1,800 tokens；包括额外验证与返工在内的完整行为链总 token 消耗更高。完整数据见 [BENCHMARK.md](BENCHMARK.md)。
 
 ## 许可证
 
