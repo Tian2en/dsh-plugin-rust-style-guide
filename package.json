@@ -1,0 +1,29 @@
+{
+  "name": "@dsh/plugin-rust-style-guide",
+  "version": "1.0.0",
+  "description": "Token-efficient Google Rust Style Guide engineering rules and progressive disclosure skill for DeepSeek Harness (DSH).",
+  "main": "dsh/index.js",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "rust",
+    "skill",
+    "code-review"
+  ],
+  "license": "Apache-2.0",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "skills": [
+      "skills/rust-engineering-style"
+    ]
+  },
+  "engines": {
+    "dsh": "^0.2.3-alpha.2"
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0"
+  }
+}

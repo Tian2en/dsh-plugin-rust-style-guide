@@ -1,0 +1,5 @@
+# DSH bundle patch for @dsh/plugin-rust-style-guide
+- insert:
+    - id: rust-style-guide
+      name: '@dsh/plugin-rust-style-guide'
+      config: {}
