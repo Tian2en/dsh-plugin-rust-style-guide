@@ -79,4 +79,4 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 ## 许可证
 
-Apache-2.0
+MIT

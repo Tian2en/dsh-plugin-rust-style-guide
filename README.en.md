@@ -63,4 +63,4 @@ This implementation targets DSH `0.2.3-alpha.2`. Two adaptations from the origin
 
 ## License
 
-Apache-2.0
+MIT
