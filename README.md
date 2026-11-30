@@ -92,11 +92,11 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 | 层 | 内容与含义 | 加载时机 | 实测字符数 | 粗估 tokens |
 |---|---|---|---|---|
 | **L1** | [SKILL.md](skills/rust-engineering-style/SKILL.md) frontmatter 中的技能名与触发描述（发现/触发元数据） | 常驻 | 531（含 frontmatter 分隔符） | 约 133（粗估） |
-| **L2** | 同一份 [SKILL.md](skills/rust-engineering-style/SKILL.md)：来源优先级、library/application 分类、命名/导入、所有权、签名、Trait、错误、文档、验证原则与路由表 | 触发技能时加载整份文件 | 6646（整文件；其中正文约 6115） | 约 1662（粗估） |
+| **L2** | 同一份 [SKILL.md](skills/rust-engineering-style/SKILL.md)：来源优先级、library/application 分类、命名/导入、所有权、签名、Trait、错误、文档、验证原则与路由表 | 触发技能时加载整份文件 | 7222（整文件；其中正文约 6691） | 约 1806（粗估） |
 | **L3** | [references/](skills/rust-engineering-style/references/) 下六份专项参考，各份开头写明「何时加载 / 何时不加载」 | 命中具体场景时按任务加载最相关的 1–2 份 | 3609–6372 / 份（见下表） | 约 902–1593 / 份（粗估） |
 | **L4** | 实际工具执行层（`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`，以及专项工具）；**不是**每次灌入上下文的长规则 | 验证阶段执行；仅在找到 `Cargo.toml` 时注入一句 68 字符提示（`ctx.get('systemPrompt')`） | 提示 68 字符；工具输出不进入上下文预算 | 提示约 17（粗估） |
 
-**关于 L2 预算的说明**：规划建议 L2 约 1000–1600 tokens；当前 [SKILL.md](skills/rust-engineering-style/SKILL.md) 为 6646 字符，约 **1662 tokens（粗估）**，略超 1600 目标。按规划「准确性优先、记录原因」的条款接受并在此记录：原因是核心规则与六份 reference 的路由表需要完整覆盖，避免为了凑预算而删掉决策所需信息。L1 frontmatter 的 531 字符含首尾分隔符，其有效元数据约 527 字符。L4 的注入文本为 `Rust skill: load per task; after a batch, pick a verification level.`（68 字符），**不含任何具体 cargo 命令**。
+**关于 L2 预算的说明**：规划建议 L2 约 1000–1600 tokens；当前 [SKILL.md](skills/rust-engineering-style/SKILL.md) 为 7222 字符，约 **1806 tokens（粗估）**，高于 1600 目标。按规划「准确性优先、记录原因」的条款接受并在此记录：原因是核心规则、跨域路由的取舍判据与六份 reference 的路由表需要完整覆盖，避免为了凑预算而删掉决策所需信息。L1 frontmatter 的 531 字符含首尾分隔符，其有效元数据约 527 字符。L4 的注入文本为 `Rust skill: load per task; after a batch, pick a verification level.`（68 字符），**不含任何具体 cargo 命令**。
 
 ### L3 参考文档逐份预算（全部为粗估）
 

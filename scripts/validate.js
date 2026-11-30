@@ -122,8 +122,8 @@ check('SKILL.md frontmatter and character budget', () => {
   assert(skill.includes('name: rust-engineering-style'), SKILL_FILE + ': missing skill name');
 
   // Plan §4 L2 targets ~1000-1600 target-tokenizer tokens. An earlier
-  // measurement was ~1735 tokens (6940 chars), slightly above that target;
-  // the current file measures 6646 chars (~1662 tokens by the same chars/4
+  // measurement was ~1735 tokens (6940 chars); after the usability fixes the
+  // current file measures 7222 chars (~1806 tokens by the same chars/4
   // estimate). Per the plan's
   // "accuracy first, record the reason" clause, the hard ceiling is relaxed
   // from the old 4800 chars to 8000 chars. A 4000-char floor prevents a

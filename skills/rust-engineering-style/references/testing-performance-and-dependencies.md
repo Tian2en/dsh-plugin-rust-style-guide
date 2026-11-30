@@ -59,7 +59,7 @@
 
 ## Verification
 
-All commands below are **candidate commands, not unconditional fixed commands**. Confirm workspace / MSRV / features / platform / CI first; project configuration takes priority.
+All commands below are **candidate commands, not unconditional fixed commands**. Confirm workspace / MSRV / features / platform / CI first; project configuration takes priority. Here `default` means the standard action normally expected at that level, not a default that overrides project settings; project CI and existing configuration always win.
 
 - **Level 0 — docs/comments only (default: no build)**: For changed rustdoc blocks or public API docs, consider `cargo doc` and doc tests (candidate).
 - **Level 1 — local change (default: minimal check)**: Finish a batch first; `cargo fmt --check` plus minimal `cargo check` / unit tests / Clippy on affected targets (candidate).

@@ -15,7 +15,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 ## 1. Source Priority
 
 - **MUST · Plugin Extension**: Project manifest, toolchain, `rustfmt.toml`, `clippy.toml`, CI and code patterns override plugin defaults.
-- **MUST · Rust Reference**: Language and safety semantics outrank style.
+- **MUST · Rust Reference**: Language and safety semantics outrank style. Absent project conventions, precedence: language/safety > rustfmt/Rust Style Guide > Google Rust Style Guide > Rust API Guidelines > plugin extensions; CONTEXT rules are decided by library-vs-application and public-API status.
 - **SHOULD · Google**: Treat Google style rules as strong defaults for style and API design, subject to their own scope and library/application context; `[chrome]`/`[Fuchsia]`-tagged rules are environment-specific and off by default.
 
 ## 2. Library vs Application
@@ -45,7 +45,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 
 ## 6. Types and Traits
 
-- **CONTEXT · Google**: Derive `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, `Hash`, `Ord`, `Default` by semantics, not a checklist: `Clone` must not mislead on deep copies, `Copy` needs cheap stable bits, no mechanical `Eq` on floats, meaningful `Default`.
+- **CONTEXT · Google**: Derive `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, `Hash`, `Ord`, `Default` by semantics, not a checklist — weigh each trait individually; this list is not mandatory in full, omit any without semantic need: `Clone` must not mislead on deep copies, `Copy` needs cheap stable bits, no mechanical `Eq` on floats, meaningful `Default`.
 - **SHOULD · Google**: Prefer std traits; define traits only for bounds, `impl Trait`/`dyn Trait` or API extension, not code organization.
 - **CONTEXT · Google**: Choose generics vs `dyn Trait` by dispatch, code size and call sites; neither is always better. Keep bounds tight.
 - **SHOULD · Google**: Newtypes for domain IDs, units and invariants, not every `u64` or local.
@@ -72,7 +72,7 @@ Verify a batch, not each file; project CI/configured commands take precedence. L
 
 ## 10. Reference Routing
 
-Check task and files first; load at most 1–2 matching references; do not re-read context.
+Check task and files first; load at most 1–2 matching references; do not re-read context. When domains overlap, load the reference for the code you will actually change; safety/error rules outrank testing/performance; load the second only if you truly touch a second domain.
 
 | Task | Reference |
 |---|---|
@@ -88,4 +88,4 @@ Use this L2 for modules/imports/naming; skip specialized docs for trivial edits.
 ## 11. Assets
 
 - `assets/module-template.rs`: new-module starting point.
-- `assets/clippy-check.sh`: Clippy helper, directly executable on Unix only; on Windows/PowerShell invoke through an appropriate shell.
+- `assets/clippy-check.sh`: Clippy helper, directly executable on Unix-like shells; on Windows run `bash assets/clippy-check.sh` from Git Bash or WSL, or invoke the equivalent cargo command directly.

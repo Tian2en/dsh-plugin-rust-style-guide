@@ -65,7 +65,7 @@ let Some(v) = v else { return default(); };
 - **SHOULD · Google**: `///` for items, `//!` for crate or module docs; plain `//` for implementation comments.
 - **SHOULD · Rust API Guidelines**: Document behavior, input constraints, returns, errors, panics, safety, and important boundaries, not the function name.
 - **CONTEXT · Rust API Guidelines**: `# Errors` when caller-controllable input can fail, `# Panics` when the function can panic, full `# Safety` for unsafe APIs; higher completeness for public API, complex invariants, concurrency, and FFI.
-- **SHOULD · Rust API Guidelines**: Examples show why the item is useful, not how to call it; important examples should compile as doctests, not every trivial function needs one. Prefer `?` over `unwrap`.
+- **SHOULD · Rust API Guidelines**: Examples show why the item is useful, not how to call it; important examples should compile as doctests, not every trivial function needs one. Prefer `?` over `unwrap` in doctests: a doctest is a documentation example, so teach error handling with `?`; allow `unwrap()` only when the example is about another topic and cannot fail by construction.
 - **SHOULD · Google**: Comments explain why, not what the code already says; omit a comment that adds nothing.
 
 ## Exceptions
