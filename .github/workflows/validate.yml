@@ -19,6 +19,10 @@ jobs:
         with:
           node-version: '20'
 
+      # scripts/validate.js runs the Node test suite itself via
+      # execFileSync(process.execPath, ['--test', 'tests'], ...). Node 20 supports
+      # `node --test <dir>`; a `node tests/*.test.js` compatibility fallback lives
+      # in the script for older runners, so no separate CI step is needed.
       - name: Validate source, manifest and resources
         run: node scripts/validate.js
 

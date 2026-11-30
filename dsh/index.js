@@ -1,51 +1,220 @@
+'use strict';
+
 const path = require('path');
 const fs = require('fs');
 
+const MAX_SEARCH_DEPTH = 64;
+const RUST_SKILL_NAME = 'rust-engineering-style';
+const SKILL_SOURCE = '@dsh/plugin-rust-style-guide';
+const DEFAULT_PROMPT_ORDER = 220;
+const PROMPT_TEXT = 'Rust skill: load per task; after a batch, pick a verification level.';
+const FALLBACK_DESCRIPTION = 'High-signal Rust engineering practices adapted from the Google Rust Style Guide. Loads progressively for writing, refactoring, reviewing, or debugging Rust code and APIs.';
+
+/**
+ * Find the nearest Cargo.toml at or above `cwd`.
+ *
+ * Pure-ish helper: only stats one fixed filename per directory, never walks
+ * directory contents, never parses TOML, and never throws.
+ *
+ * @param {string} cwd starting directory (absolute or relative)
+ * @param {{fs?: object, maxDepth?: number}} [options] test seams; maxDepth is capped at 64
+ * @returns {string|null} absolute path to the nearest Cargo.toml, or null
+ */
+function findCargoManifest(cwd, options = {}) {
+  if (typeof cwd !== 'string' || cwd.trim() === '') return null;
+
+  const opts = options && typeof options === 'object' ? options : {};
+  const fsApi = opts.fs && typeof opts.fs.statSync === 'function' ? opts.fs : fs;
+  const statSync = fsApi.statSync.bind(fsApi);
+
+  let maxDepth = MAX_SEARCH_DEPTH;
+  if (Number.isInteger(opts.maxDepth) && opts.maxDepth > 0) {
+    maxDepth = Math.min(opts.maxDepth, MAX_SEARCH_DEPTH);
+  }
+
+  let current;
+  try {
+    current = path.resolve(cwd);
+  } catch {
+    return null;
+  }
+
+  const visited = new Set();
+
+  // Iterative walk: bounded depth + visited guard, so no deep call stack and no cycles.
+  for (let depth = 0; depth < maxDepth; depth += 1) {
+    if (visited.has(current)) return null;
+    visited.add(current);
+
+    const manifest = path.join(current, 'Cargo.toml');
+    try {
+      if (statSync(manifest).isFile()) return manifest;
+    } catch {
+      // Missing, unreadable, or permission-denied here: keep walking upward.
+    }
+
+    const parent = path.dirname(current);
+    if (!parent || parent === current) break; // filesystem root (also UNC share root)
+    current = parent;
+  }
+
+  return null;
+}
+
+/** A logger facade that never throws, even when ctx.logger is absent or broken. */
+function makeLogger(ctx) {
+  function emit(method, args) {
+    try {
+      if (ctx && typeof ctx.logger === 'function') {
+        const logger = ctx.logger('rust-style-guide');
+        if (logger && typeof logger[method] === 'function') {
+          logger[method](...args);
+          return;
+        }
+      }
+    } catch {
+      // logging must never break plugin startup
+    }
+    try {
+      if (typeof console[method] === 'function') console[method](...args);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return {
+    info(...args) { emit('info', args); },
+    warn(...args) { emit('warn', args); },
+  };
+}
+
+/**
+ * Read the `description` field out of a SKILL.md frontmatter block.
+ * Supports single-line values and folded/literal block scalars (`>` / `|`).
+ *
+ * @param {string} markdown full SKILL.md source
+ * @returns {string|null} the collapsed description, or null when unavailable
+ */
+function parseFrontmatterDescription(markdown) {
+  if (typeof markdown !== 'string') return null;
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown);
+  if (!block) return null;
+
+  const body = block[1];
+  const key = /^description:[ \t]*(.*)$/m.exec(body);
+  if (!key) return null;
+
+  const inline = key[1].trim();
+  if (inline && !/^[>|][+-]?$/.test(inline)) {
+    return inline.replace(/^['"]|['"]$/g, '').trim() || null;
+  }
+
+  // Folded/literal block scalar: collect the indented lines that follow.
+  const collected = [];
+  for (const line of body.slice(key.index + key[0].length).split(/\r?\n/)) {
+    if (line.trim() === '') {
+      collected.push('');
+      continue;
+    }
+    if (!/^\s/.test(line)) break; // the next top-level key ends the block
+    collected.push(line.trim());
+  }
+  const folded = collected.join(' ').replace(/\s+/g, ' ').trim();
+  return folded || null;
+}
+
 exports.name = 'rust-style-guide';
 
-exports.inject = ['skills', 'systemPrompt'];
+// Cordis `inject` entries are hard dependencies: only `skills` is required.
+// `systemPrompt` is optional and is accessed through ctx.get below.
+exports.inject = ['skills'];
+
+// Exposed for node:test; an extra export is ignored by the Cordis plugin loader.
+exports.findCargoManifest = findCargoManifest;
+exports.parseFrontmatterDescription = parseFrontmatterDescription;
 
 /**
  * @param {import('cordis').Context} ctx
  * @param {{ autoInjectOnRustRepo?: boolean, enforceToolingReminder?: boolean }} config
  */
 exports.apply = function apply(ctx, config = {}) {
-  const logger = ctx.logger ? ctx.logger('rust-style-guide') : console;
+  const logger = makeLogger(ctx);
   const skillDir = path.resolve(__dirname, '../skills/rust-engineering-style');
+  const skillFile = path.join(skillDir, 'SKILL.md');
 
-  // 1. 向 DSH skills 服务注册渐进式披露技能包
-  if (ctx.skills && typeof ctx.skills.register === 'function') {
-    ctx.skills.register({
-      name: 'rust-engineering-style',
-      description: 'Enforces high-signal, maintainable Rust engineering practices adapted from the Google Rust Style Guide. Triggers when writing, refactoring, reviewing, or debugging Rust (.rs) code, designing Rust public APIs, handling Result/Option errors, writing unsafe blocks, or building C/C++/Python FFI bindings.',
-      path: skillDir,
-      source: '@dsh/plugin-rust-style-guide',
-      content: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'),
-    });
-    logger.info('Registered progressive Rust engineering skill at:', skillDir);
+  // 1. Register the progressive-disclosure skill. Tolerate a missing service
+  //    and an unreadable SKILL.md (log + skip instead of throwing).
+  if (ctx && ctx.skills && typeof ctx.skills.register === 'function') {
+    let content;
+    try {
+      content = fs.readFileSync(skillFile, 'utf8');
+    } catch (err) {
+      logger.warn('SKILL.md unreadable; skipping skill registration (code:', err && err.code, ')');
+      content = null;
+    }
+
+    if (typeof content === 'string') {
+      // DSH surfaces this `description` as the skill's trigger metadata, so it
+      // must come from SKILL.md frontmatter (single source of truth) rather
+      // than a short hardcoded string that shrinks the trigger surface.
+      const description = parseFrontmatterDescription(content) || FALLBACK_DESCRIPTION;
+      try {
+        ctx.skills.register({
+          name: RUST_SKILL_NAME,
+          description,
+          path: skillDir,
+          source: SKILL_SOURCE,
+          content,
+        });
+        logger.info('Registered Rust engineering skill at:', skillDir);
+      } catch (err) {
+        logger.warn('Skill registration failed; continuing (code:', err && err.code, ')');
+      }
+    }
   }
 
-  // 2. 可选：当检测到当前工作区包含 Cargo.toml 时，向系统提示词注入极简工具链闭环约束（< 60 tokens）
-  const autoInject = config.autoInjectOnRustRepo !== false;
-  const enforceTooling = config.enforceToolingReminder !== false;
+  // 2. Optional, silent system-prompt hint. Both config switches keep their
+  //    original meaning and default to true.
+  const cfg = config && typeof config === 'object' ? config : {};
+  if (cfg.autoInjectOnRustRepo === false || cfg.enforceToolingReminder === false) return;
 
-  const systemPrompt = ctx.get('systemPrompt');
-  if (autoInject && enforceTooling && systemPrompt && typeof systemPrompt.context === 'function') {
+  let systemPrompt;
+  try {
+    systemPrompt = ctx && typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined;
+  } catch {
+    systemPrompt = undefined;
+  }
+  if (!systemPrompt || typeof systemPrompt.context !== 'function') return;
+
+  // context() throws a TypeError on a non-finite order; guard it explicitly.
+  let order = DEFAULT_PROMPT_ORDER;
+  try {
+    if (typeof systemPrompt.getContextOrder === 'function') {
+      const candidate = systemPrompt.getContextOrder('PLUGIN_CLIS');
+      if (Number.isFinite(candidate)) order = candidate;
+    }
+  } catch {
+    // keep the known-valid fallback order
+  }
+  if (!Number.isFinite(order)) return;
+
+  try {
     systemPrompt.context({
       name: 'rust-guardrail',
-      order: systemPrompt.getContextOrder('PLUGIN_CLIS'),
+      order,
       interpolate: false,
       text: (promptContext) => {
-        const session = promptContext?.session;
-        const cwd = session?.header?.cwd;
-        if (!cwd) return '';
         try {
-          if (!require('fs').existsSync(path.join(cwd, 'Cargo.toml'))) return '';
+          const cwd = promptContext && promptContext.session &&
+            promptContext.session.header && promptContext.session.header.cwd;
+          if (typeof cwd !== 'string' || cwd.trim() === '') return '';
+          return findCargoManifest(cwd) ? PROMPT_TEXT : '';
         } catch {
           return '';
         }
-        return '[Rust Guardrail] Skill `rust-engineering-style` is active. Do not waste tokens formatting manually; always run `cargo fmt --check` and `cargo clippy -- -D warnings` after editing `.rs` files.';
       },
     });
+  } catch (err) {
+    logger.warn('System prompt context registration skipped (code:', err && err.code, ')');
   }
 };

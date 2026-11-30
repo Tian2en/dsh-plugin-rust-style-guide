@@ -1,42 +1,91 @@
 ---
 name: rust-engineering-style
 description: >
-  Enforces high-signal, maintainable Rust engineering practices adapted from the Google Rust Style Guide.
-  Triggers when writing, refactoring, reviewing, or debugging Rust (.rs) code, designing Rust public APIs,
-  handling Result/Option errors, writing unsafe blocks, or building C/C++/Python FFI bindings.
+  Apply high-signal Rust engineering rules when writing, refactoring, reviewing, or debugging Rust code;
+  designing public APIs and library/application crates; handling Result/Option errors and panic;
+  reasoning about Ownership, Borrowing, lifetimes, and Traits; writing macros, tests, unsafe blocks and FFI bindings;
+  building async/concurrency code; and working across Cargo workspaces.
+  Load only the relevant reference by task; do not read all references for every task.
 ---
 
 # Rust Engineering & Style Guardrails
 
-> **Token Economy Rule**: Never manually adjust indentation, line wrapping, or import sorting. Delegate all layout formatting to `rustfmt` and lint checks to `clippy`. Focus 100% of reasoning tokens on semantics, safety, and maintainability.
+Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do not hand-adjust formatting.
 
-## 1. Imports & Module Boundaries (Prevent Ambiguity & Enable Safe Refactoring)
-- **No Glob Imports**: Never use `use foo::*;` in production code (allowed only in `mod tests` or explicit `prelude` modules).
-- **Module-Qualified Functions**: Import parent modules for free functions (`use std::mem; mem::transmute(...)`), while importing types/traits directly (`use std::collections::HashMap;`).
-- **Explicit Visibility**: Prefer `pub(crate)` or `pub(super)` over bare `pub` unless exporting an intentional public library API. Avoid `pub use` re-exports across deep internal hierarchies unless building a flat crate facade.
-- **No Shadowing**: Do not shadow outer variables (`let x = ...; let x = ...;`) except for standard type-narrowing/unwrapping (`let Some(x) = x else { ... };`).
+## 1. Source Priority
 
-## 2. Type-Driven Design & API Signatures
-- **Ban Boolean Flags in Signatures**: Never use bare `bool` parameters where call-site meaning is opaque (e.g., `process(true, false)`). Define a two-variant `enum` (`enum CacheMode { UseCache, BypassCache }`).
-- **Newtypes for Domain Primitives**: Wrap distinct domain identifiers or units (`struct UserId(u64);`, `struct Millis(u64);`) instead of passing raw `u64`/`String` across API boundaries.
-- **Accept Borrowed Slices/Traits**: In function parameters, accept `&str` instead of `&String`, `&[T]` instead of `&Vec<T>`, and `impl AsRef<Path>` for file paths.
-- **Implement Standard Traits**: Public data types must derive or implement `Debug`, `Clone` (when cheap/logical), `PartialEq`, `Eq`, and `Default` where meaningful.
+- **MUST · Plugin Extension**: Project manifest, toolchain, `rustfmt.toml`, `clippy.toml`, CI and code patterns override plugin defaults.
+- **MUST · Rust Reference**: Language and safety semantics outrank style.
+- **SHOULD · Google**: Treat Google style rules as strong defaults for style and API design, subject to their own scope and library/application context; `[chrome]`/`[Fuchsia]`-tagged rules are environment-specific and off by default.
 
-## 3. Error Handling & Panic Prevention
-- **Zero Bare `.unwrap()` in Production**: Never call `.unwrap()` in non-test code. Propagate errors with `?`, match explicitly, or use `.expect("invariant: <why this cannot fail>")` when an invariant is mathematically/logically guaranteed.
-- **Library vs. Application Errors**:
-  - Library crates: Define structured enums implementing `std::error::Error` (e.g., via `thiserror`), never erase error variants into `anyhow::Error` or `Box<dyn Error>` in public signatures.
-  - Binary/Application crates: Use `anyhow::Result` or contextual error wrappers at boundaries.
-- **Checked Arithmetic**: Use `.checked_add()`, `.saturating_sub()`, or explicit bounds checks when indexing slices or handling untrusted numeric inputs.
+## 2. Library vs Application
 
-## 4. Progressive Reference Routing (Load Only When Needed)
-When your current task involves any of the following domains, read the corresponding reference file **before** generating code:
-- **Writing `unsafe` blocks, raw pointers, `transmute`, or C/C++ FFI**: Read `references/unsafe-and-ffi.md`.
-- **Designing `async`/`.await` concurrency, spawning threads, or splitting crates**: Read `references/crate-and-async.md`.
-- **Scaffolding a new module or running verification checks**: Use `assets/module-template.rs` and `assets/clippy-check.sh`.
+- **CONTEXT · Google**: Classify the crate first. Libraries serve external callers: favor flexibility, compatibility and docs. Applications serve one product: favor direct, maintainable code over hypothetical reuse.
 
-## 5. Mandatory Post-Edit Verification
-After creating or modifying any `.rs` file, run:
-```bash
-cargo fmt --check && cargo clippy --all-targets -- -D warnings
-```
+## 3. Naming, Imports, Modules
+
+- **SHOULD · Google**: `UpperCamelCase` types, `snake_case` functions/variables/modules, conventional constants; clear domain names.
+- **SHOULD · Google**: Follow project import conventions; else one module per `use`, module-qualified free functions, direct type/trait imports.
+- **AVOID · Google**: Production glob imports; `mod tests`, preludes, generated code and C++ namespace merging are exceptions.
+- **AVOID · Plugin Extension**: Shadowing that hides meaning or conflates lifetimes/states; idiomatic shadowing (type narrowing, normalization, `Option`/`Result` destructuring) is fine.
+
+## 4. Ownership and Borrowing
+
+- **SHOULD · Google**: Borrow by default; move to transfer ownership or cross lifetimes; add lifetimes only when meaningful.
+- **AVOID · Google**: `.clone()` as the first borrow-checker fix; a cheap/deliberate clone may be clearer.
+- **SHOULD · Google**: Prefer `&T`, `&str`, `&[T]`, `Option<&T>` over `&String`, `&Vec<T>`, `&Box<T>`, `&Option<T>`; keep rope-like exceptions.
+- **CONTEXT · Google**: `Rc`/`Arc` when sharing is in the domain, the graph is complex or cross-thread sharing is needed; else borrow or pass messages.
+
+## 5. Function Signatures
+
+- **CONTEXT · Google**: Replace opaque boolean positionals with an enum/options struct; an obvious local `bool` may stay — `process(true, false)` is the problem, not `bool`.
+- **SHOULD · Rust API Guidelines**: Library APIs accept flexible refs (`&str`, `&[T]`, `impl AsRef<Path>`) and may use `impl IntoIterator`; application code prefers slice/`Vec`.
+- **CONTEXT · Rust API Guidelines**: Return `impl Iterator` when it avoids allocation; `Vec` is fine when callers need ownership. Respect SemVer/MSRV; `#[non_exhaustive]` only when needed.
+- **SHOULD · Google**: Use `new`/`try_new`/`from_foo`/`as_foo`/`to_foo`/`into_foo` and `len()`/`is_empty()` naming.
+
+## 6. Types and Traits
+
+- **CONTEXT · Google**: Derive `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, `Hash`, `Ord`, `Default` by semantics, not a checklist: `Clone` must not mislead on deep copies, `Copy` needs cheap stable bits, no mechanical `Eq` on floats, meaningful `Default`.
+- **SHOULD · Google**: Prefer std traits; define traits only for bounds, `impl Trait`/`dyn Trait` or API extension, not code organization.
+- **CONTEXT · Google**: Choose generics vs `dyn Trait` by dispatch, code size and call sites; neither is always better. Keep bounds tight.
+- **SHOULD · Google**: Newtypes for domain IDs, units and invariants, not every `u64` or local.
+
+## 7. Errors and Panic
+
+- **SHOULD · Google**: `Option` for absence, `Result` for recoverable failures callers must handle, `panic!` for defects/broken invariants — not ordinary bad input.
+- **CONTEXT · Google**: Structured library errors implementing `std::error::Error`; application boundaries may use `anyhow` if adopted. Propagate with `?`.
+- **AVOID · Google**: Bare `.unwrap()` without justification: prefer `?`, `match`, `if let`, `let-else`; use `expect("reason")` for deliberate invariants. Tests may use `unwrap`/`expect`; do not swallow errors to chase "zero panic".
+- **CONTEXT · Google**: Check arithmetic/bounds for untrusted input and overflow; assertions state the invariant.
+
+## 8. Public API Documentation
+
+- **SHOULD · Rust API Guidelines**: Public items need rustdoc (`///` items, `//!` crate/module): behavior, constraints, returns, errors, panics, safety and boundaries, not a name restatement; add `# Errors`/`# Panics`/`# Safety` where applicable. Keep examples purposeful and compilable; skip trivial ones.
+
+## 9. Verification by Level
+
+Verify a batch, not each file; project CI/configured commands take precedence. Levels are candidates, not defaults; do not claim a check passed unless run.
+
+- **Level 0**: Docs/comments — no build normally; `cargo doc` if public docs changed.
+- **Level 1**: Local edit — project format command plus minimal `cargo check`/unit test on affected package.
+- **Level 2**: Feature/multi-file — format, `cargo check`/`cargo test` on affected packages, Clippy on affected targets.
+- **Level 3**: Workspace/release — follow project CI: workspace `fmt`/`check`/`test`/`clippy`/`doc`.
+
+## 10. Reference Routing
+
+Check task and files first; load at most 1–2 matching references; do not re-read context.
+
+| Task | Reference |
+|---|---|
+| Ownership, borrowing, lifetimes, Clone, newtype, traits, generics, `dyn Trait`, derive, public API | `references/ownership-types-and-api.md` |
+| Result, Option, panic, error types, rustdoc | `references/errors-and-docs.md` |
+| Raw pointers, unsafe, transmute, FFI, ABI, layout, unwinding | `references/unsafe-and-ffi.md` |
+| async/await, threads, locks, cancellation, channels, tasks | `references/async-and-concurrency.md` |
+| `macro_rules!`, proc macros, build.rs, generated code | `references/macros-and-codegen.md` |
+| Tests, integration/property tests, CI, performance, dependencies | `references/testing-performance-and-dependencies.md` |
+
+Use this L2 for modules/imports/naming; skip specialized docs for trivial edits.
+
+## 11. Assets
+
+- `assets/module-template.rs`: new-module starting point.
+- `assets/clippy-check.sh`: Clippy helper, directly executable on Unix only; on Windows/PowerShell invoke through an appropriate shell.

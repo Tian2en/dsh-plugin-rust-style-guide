@@ -1,31 +1,59 @@
-# @dsh/plugin-rust-style-guide
+# @dsh/plugin-rust-style-guide (V2)
 
-Token-efficient Rust engineering guardrails for [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness), adapted from high-signal parts of the Google Rust Style Guide.
+A **V2 progressive-disclosure Rust engineering style guide plugin** for [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness). It turns publicly available Rust style and safety material into on-demand rules, a routing table, and staged verification instead of stuffing the whole guide into context at once. The plugin registers a `rust-engineering-style` skill with DSH and can optionally inject one short toolchain hint when the workspace is a Rust project.
 
-The plugin registers a progressive-disclosure skill (`rust-engineering-style`) and, optionally, injects a short toolchain reminder when the workspace is a Rust project.
+> **Unofficial statement**: This plugin is **not an official Google plugin and is not produced by Google**. It is a community engineering adaptation, summary, and packaging of **publicly available** material such as the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html). Anything that is not verbatim from Google is labelled in the text as a "Plugin Extension" and must not be read as a Google requirement.
 
 [中文说明](README.md)
 
-## Layout
+## Directory structure
+
+Based on the real repository files (24 files):
 
 ```text
 dsh-plugin-rust-style-guide/
-├── package.json
+├── .github/
+│   └── workflows/
+│       └── validate.yml
+├── BENCHMARK.md
+├── LICENSE
+├── README.md
+├── README.en.md
 ├── cordis.patch.yml
+├── docs/
+│   └── rule-matrix.md                 # maintainer audit matrix; not loaded as a Skill
 ├── dsh/
 │   └── index.js
-└── skills/
-    └── rust-engineering-style/
-        ├── SKILL.md                    # L2 core rules (~918 tokens)
-        ├── references/
-        │   ├── unsafe-and-ffi.md       # L3, loaded on demand
-        │   └── crate-and-async.md      # L3, loaded on demand
-        └── assets/
-            ├── module-template.rs
-            └── clippy-check.sh
+├── icon.svg
+├── locale/
+│   ├── en.json
+│   └── zh.json
+├── package.json
+├── scripts/
+│   └── validate.js                    # 18 static checks
+├── skills/
+│   └── rust-engineering-style/
+│       ├── SKILL.md                   # L1 frontmatter + L2 core rules/routing
+│       ├── assets/
+│       │   ├── clippy-check.sh
+│       │   └── module-template.rs
+│       └── references/                # L3, six on-demand documents
+│           ├── async-and-concurrency.md
+│           ├── errors-and-docs.md
+│           ├── macros-and-codegen.md
+│           ├── ownership-types-and-api.md
+│           ├── testing-performance-and-dependencies.md
+│           └── unsafe-and-ffi.md
+└── tests/
+    ├── detect-cargo.test.js
+    └── plugin.test.js
 ```
 
-## Install (local directory, linked)
+`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The two `node:test` files under `tests/` contain 29 test cases in total.
+
+## Installation
+
+From the workspace directory:
 
 ```bash
 dsh plugin add ./dsh-plugin-rust-style-guide
@@ -33,34 +61,130 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 Or through the DSH Web GUI: **Plugins → Add plugin → select this directory**.
 
-The package declares `dsh.bundle.patch` and `engines.dsh: ^0.2.3-alpha.2`, so it can also be installed with `plugin_manager install_bundle <absolute-dir>`.
+The package declares `dsh.bundle.patch` (see [cordis.patch.yml](cordis.patch.yml)), so it can also be installed with `plugin_manager install_bundle <absolute-dir>`. Availability of that method depends on the current environment and tool permissions.
+
+## Sources and priority
+
+When rules conflict, resolve in this order (lower number wins):
+
+1. **Current project's explicit conventions**: `Cargo.toml`, `rust-toolchain.toml` / `rust-toolchain`, `rustfmt.toml` / `.rustfmt.toml`, `clippy.toml`, `deny.toml`, CI, contribution guides, and existing code patterns.
+2. **Rust language and safety semantics**: Rust Reference, standard library docs, Rustonomicon (safety and semantics outrank style).
+3. **Rust official formatting**: Rust Style Guide / `rustfmt` (layout belongs to tools, not hand reformatting).
+4. **Google Rust Style Guide**: the primary style and API design source, subject to its own scope and library/application context.
+5. **Rust API Guidelines**: mainly for public library API review, not mechanically applied to every internal function.
+6. **Plugin-specific engineering rules**: e.g. verification levels, dependency control, task cancellation, and contextual advice on shadowing/bool parameters; always marked as Plugin Extension, never disguised as Google rules.
+
+Strength labels are **MUST / SHOULD / CONTEXT / AVOID**; use `NEVER` sparingly. L2/L3 text only uses inline tags for source and strength (e.g. `SHOULD · Google`, `AVOID · Plugin Extension`). Full metadata lives in [docs/rule-matrix.md](docs/rule-matrix.md) for maintainer audit only and is not loaded into the Skill.
+
+## Four layers of progressive disclosure (L1–L4)
+
+> **Token measurement note (important)**: Every token number below comes from "UTF-8 file character count ÷ 4". These are **rough estimates**, **not measurements from the target Tokenizer**. Method: read the file with `node`, take the string `.length` (character count), and divide by 4, e.g.:
+> ```bash
+> node -e 'const fs=require("fs");const s=fs.readFileSync("skills/rust-engineering-style/SKILL.md","utf8");console.log(s.length, Math.round(s.length/4))'
+> ```
+> Exact budgets must be re-measured with the target model's Tokenizer; no "约 N tokens" figure here may be cited as an exact cost.
+
+| Layer | Content and meaning | Loaded when | Measured chars | Rough tokens |
+|---|---|---|---|---|
+| **L1** | Skill name and trigger description in the frontmatter of [SKILL.md](skills/rust-engineering-style/SKILL.md) (discovery/trigger metadata) | Always resident | 531 (including frontmatter delimiters) | ~133 (rough) |
+| **L2** | The same [SKILL.md](skills/rust-engineering-style/SKILL.md): source priority, library/application split, naming/imports, ownership, signatures, traits, errors, docs, verification principles and routing table | On skill trigger, the whole file | 6646 (whole file; body ~6115) | ~1662 (rough) |
+| **L3** | Six specialized documents under [references/](skills/rust-engineering-style/references/), each starting with "when to load / when not to load" | On a matching scenario, load the most relevant 1–2 | 3609–6372 per file (see below) | ~902–1593 per file (rough) |
+| **L4** | Actual tool-execution layer (`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`, plus specialized tools); **not** a long rule injected every time | During verification; one 68-character hint injected only when a `Cargo.toml` is found (`ctx.get('systemPrompt')`) | Hint 68 chars; tool output is outside the context budget | hint ~17 (rough) |
+
+**On the L2 budget**: the plan suggests ~1000–1600 tokens for L2; the current [SKILL.md](skills/rust-engineering-style/SKILL.md) is 6646 characters, about **1662 tokens (rough)**, slightly above the 1600 target. Per the plan's "accuracy first, record the reason" clause, this is accepted and recorded here: the core rules and the routing table for all six L3 references must remain complete, so budget was not prioritised over decision-critical information. The 531 characters of L1 frontmatter include the delimiters; the effective metadata is ~527 characters. The L4 injected text is `Rust skill: load per task; after a batch, pick a verification level.` (68 characters) and **contains no specific cargo command**.
+
+### L3 reference budgets (all rough estimates)
+
+| Reference | Chars | Rough tokens | Load scenario (matches SKILL.md §10) |
+|---|---|---|---|
+| [ownership-types-and-api.md](skills/rust-engineering-style/references/ownership-types-and-api.md) | 5307 | ~1327 | Ownership, borrowing, lifetimes, Clone, newtype, traits/generics, `dyn Trait`, derive, public API |
+| [errors-and-docs.md](skills/rust-engineering-style/references/errors-and-docs.md) | 4675 | ~1169 | Result, Option, panic, error types, rustdoc |
+| [unsafe-and-ffi.md](skills/rust-engineering-style/references/unsafe-and-ffi.md) | 6372 | ~1593 | Raw pointers, unsafe, transmute, FFI, ABI, layout, unwinding |
+| [async-and-concurrency.md](skills/rust-engineering-style/references/async-and-concurrency.md) | 5206 | ~1302 | async/await, threads, locks, cancellation, channels, tasks |
+| [macros-and-codegen.md](skills/rust-engineering-style/references/macros-and-codegen.md) | 3609 | ~902 | `macro_rules!`, proc macros, build.rs, generated code |
+| [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) | 5315 | ~1329 | Tests, integration/property tests, CI, performance, dependencies |
+
+## Triggering and routing
+
+Trigger coverage: writing/refactoring/reviewing/debugging Rust code, designing public APIs, handling `Result`/`Option` and panic, ownership/borrowing/lifetimes/traits, macros, tests, unsafe/FFI, async/concurrency, and Cargo workspaces. After triggering, load according to the routing table in [SKILL.md §10](skills/rust-engineering-style/SKILL.md); the table below matches it:
+
+| Task | Reference loaded |
+|---|---|
+| Ownership, borrowing, lifetimes, Clone, newtype, traits, generics, `dyn Trait`, derive, public API | `references/ownership-types-and-api.md` |
+| Result, Option, panic, error types, rustdoc | `references/errors-and-docs.md` |
+| Raw pointers, unsafe, transmute, FFI, ABI, layout, unwinding | `references/unsafe-and-ffi.md` |
+| async/await, threads, locks, cancellation, channels, background tasks | `references/async-and-concurrency.md` |
+| `macro_rules!`, proc macros, build.rs, generated code | `references/macros-and-codegen.md` |
+| Tests, integration/property tests, CI, performance, dependencies | `references/testing-performance-and-dependencies.md` |
+
+Routing principles: inspect the task and involved files before deciding what to load; load at most the 1–2 most relevant references at a time; do not re-read content already in context; do not load macro/FFI/performance material for a simple rename, comment, or one-line fix. Layout and linting belong to `rustfmt` / `clippy`; the skill focuses on semantics, safety and maintainability.
 
 ## Configuration
 
-`exports.apply(ctx, config)` reads two options, both defaulting to `true`:
+[`exports.apply(ctx, config)`](dsh/index.js) reads two options, **both defaulting to `true`**:
 
-- `autoInjectOnRustRepo`: when the session working directory contains `Cargo.toml`, enable prompt-context injection.
-- `enforceToolingReminder`: inject the `[Rust Guardrail]` text that requires `cargo fmt --check` and `cargo clippy -- -D warnings` after editing `.rs` files.
+- `autoInjectOnRustRepo`: allows prompt-context injection when a `Cargo.toml` exists at or above the session cwd; resolved by `findCargoManifest(cwd)`, a bounded upward walk capped at 64 directories that stops at the filesystem root / UNC share root.
+- `enforceToolingReminder`: allows injection of a toolchain hint; the current implementation injects only the 68-character text above and **no longer hardcodes `cargo fmt` / `cargo clippy` or other specific commands**.
 
-Both must be true and the `systemPrompt` service must be available for the reminder to appear.
+**Both must be true and the `systemPrompt` service must be available** for the hint to actually appear. `systemPrompt` is obtained through the optional `ctx.get('systemPrompt')`; `inject` declares only `['skills']`. When the service is missing, a switch is explicitly `false`, an invalid type falls back to defaults, or no manifest is found, injection is silently skipped while skill registration still completes.
 
-## Skill contents
+## Supported DSH version and verification
 
-- L1: name and trigger description in `SKILL.md` frontmatter (~88 tokens, always resident).
-- L2: Must/Never rules on imports, newtypes, API signatures, error handling, plus a routing table (~918 tokens when triggered).
-- L3: `unsafe`/FFI contracts and crate/async constraints, loaded only when the relevant scenario is hit.
+- [package.json](package.json): `version: 2.0.0`, `engines.dsh: ^0.2.3-alpha.2`, `peerDependencies.cordis: ^4.0.0`; the target runtime is **DSH 0.2.3-alpha.2**.
+- The implementation uses `ctx.skills.register(...)`, `ctx.get('systemPrompt')`, and `systemPrompt.context(...)`; no unverified legacy interface names or events were restored.
+- Verification performed (results from this run):
+  - `node scripts/validate.js` → **18 checks all PASS, exit code 0** ([scripts/validate.js](scripts/validate.js));
+  - `node --test tests/` → **29 tests all passed, exit code 0** (Node v26.13.1; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js)).
+  - These are local checks inside the plugin repository; verification records of the host API contracts against 0.2.3-alpha.2 are in the maintainer audit `temp/v2/AUDIT.md` (outside this repository, not shipped in the package).
 
-Formatting and lint layout are deliberately left to `rustfmt` and `clippy`; the skill focuses on semantics, safety and maintainability.
+## Verification levels and command examples
 
-## Notes on API compatibility
+Inside the Skill ([SKILL.md §9](skills/rust-engineering-style/SKILL.md)) there are **Levels 0–3**; the specialized reference [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) extends them to **Levels 0–4**. Verify a batch, not every file edit.
 
-This implementation targets DSH `0.2.3-alpha.2`. Two adaptations from the original example were required:
+| Level | Scenario | Actions / candidate commands |
+|---|---|---|
+| Level 0 | Docs/comments only (no build by default) | Usually no Cargo run; if public rustdoc changed, consider `cargo doc` and doc tests |
+| Level 1 | Local change | After finishing a batch: project format command (e.g. `cargo fmt --check`) plus minimal `cargo check` / unit tests on the affected package |
+| Level 2 | Feature delivery / multi-file refactor | Format check plus `cargo check` / `cargo test` on affected packages and Clippy on affected targets; consider `cargo doc` for new public API |
+| Level 3 | Pre-merge / formal delivery | Follow project CI; common candidates: `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc --workspace --no-deps` |
+| Level 4 (specialized reference only) | Security / dependency / performance review | Evaluate Miri / fuzz / sanitizers by toolchain suitability; `cargo audit` / `cargo deny`; Criterion / profiling only for a suspected hotspot or explicit request |
 
-- Auto-injection uses `ctx.get('systemPrompt')` + `systemPrompt.context(...)` instead of the non-existent `ctx.context.on('before-prompt')` / `session.appendSystemHint`.
-- `ctx.skills.register(...)` supplies the required `name`, `description` and `content` fields (`content` is read from `SKILL.md`).
+**All commands are candidates, not universal defaults**: before running, confirm the project's workspace, MSRV, features, platform, and CI conventions; project-configured commands take priority. Do not assume `--workspace` / `--all-features` or a Nightly toolchain. Never claim a check passed unless it was actually run; report the command, environment, exit status, and items not run.
 
-`clippy-check.sh` needs `chmod +x` on Unix-like systems; Windows has no `chmod`.
+## When tools are missing
+
+The plugin **never automatically installs** rustup components, Cargo subcommands, or third-party dependencies, and never runs installers on your behalf. When a tool is missing it only explains why and offers optional commands for you to decide, e.g. `rustup component add rustfmt clippy`, `cargo install cargo-audit` (or `cargo-deny` / `cargo-criterion`). These are examples only; whether and how to run them is up to you. Ordinary feature work should not incur Level 4 tooling costs.
+
+## Privacy and boundaries
+
+The following statements are based on the actual behaviour of [dsh/index.js](dsh/index.js):
+
+- **No network access**: only Node built-in `fs` / `path` are used for local synchronous reads; there is no HTTP / fetch / network code.
+- **No telemetry**: no instrumentation, reporting, or background exfiltration.
+- **No credential reads**: no environment variables or credential files are read; logs do not print environment secrets (covered by a test in [tests/plugin.test.js](tests/plugin.test.js)).
+- **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory, capped at depth 64 with a `visited` guard, stopping at the filesystem root or UNC share root; it never walks directory contents, parses TOML, or touches unrelated directories.
+- **No automatic tool installation and no edits to your Rust project files**: it only reads its own [SKILL.md](skills/rust-engineering-style/SKILL.md) and `stat`s `Cargo.toml` up the path.
+
+## Custom rules vs Google text; environment-specific rules
+
+The rules in [SKILL.md](skills/rust-engineering-style/SKILL.md) and the L3 documents fall into two categories:
+
+- **Accurate summaries of Google / official Rust rules**: e.g. "Prefer enum over bool in APIs" applied by library/application context, "Prefer expect over unwrap", derive traits by semantics, structured errors and rustdoc. The text marks them with tags such as `SHOULD · Google` and links the original source.
+- **Plugin extensions**: e.g. "avoid shadowing that hides meaning (idiomatic shadowing is fine)", "prefer an enum/options struct for opaque positional booleans", "newtypes for domain IDs / units / invariants", "Levels 0–4 verification", and "dependency control". These are community engineering advice, **not Google text**. Several absolute token figures and rule descriptions from v1 have been retired; see [docs/rule-matrix.md](docs/rule-matrix.md) §5 for traceability.
+
+Google rules tagged `[chrome]` / `[Fuchsia]` are environment-specific to those codebases and are **off by default**, used only as configuration examples for the matching project, never generalised to ordinary Rust projects. FFI semantics follow the Rust Reference: a Rust panic reaching a non-unwinding ABI boundary under `panic=unwind` is a safe abort, **not UB**; `catch_unwind` is not a default FFI template and cannot catch `panic=abort` or arbitrary foreign exceptions.
+
+## Benchmark notes
+
+Results and methodology are in [BENCHMARK.md](BENCHMARK.md). Its numbers come from a **single v1 controlled experiment with sample size 1** — one observation that **cannot be generalised** into "the skill always improves code or always saves tokens". No new controlled experiment has been run for V2. Code-size differences (e.g. +78%) are **descriptive statistics, not quality gains**, and cache-read tokens are not newly generated model content. All token figures here are likewise chars÷4 rough estimates, not target-Tokenizer measurements. The plugin makes no "token saving" promise; to evaluate it, follow the same-model/same-parameters, repeated-run, scored-by-dimension methodology in [BENCHMARK.md](BENCHMARK.md) §3.
+
+## Platform compatibility
+
+- **Windows / PowerShell**: there is no `chmod`; [clippy-check.sh](skills/rust-engineering-style/assets/clippy-check.sh) is a bash script and is **directly executable on Unix only**. On PowerShell, invoke it through Git Bash / WSL or run the equivalent commands manually. `findCargoManifest` uses `path.resolve` / `path.dirname`, handles drive letters (e.g. `C:\...`), both slash styles, and UNC paths (e.g. `\\server\share\...`), stopping at the share root; Windows path behaviour is covered by tests and all passed on Windows in this run.
+- **Git Bash / WSL**: Unix-like environments where you can `chmod +x clippy-check.sh` and run it, or use `bash clippy-check.sh`; drive letters / UNC paths follow Windows semantics.
+- **Unix / Linux / macOS**: you can `chmod +x skills/rust-engineering-style/assets/clippy-check.sh` and execute it directly; `validate.js` and the tests also run with `node` on these platforms.
+- For cross-platform command execution, prefer forms already verified by the project's CI; do not present `chmod +x` as a universal requirement.
 
 ## License
 
-MIT
+MIT (see [LICENSE](LICENSE)).

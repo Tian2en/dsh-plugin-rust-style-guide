@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Rust 工程规范指南",
-    "description": "为 DeepSeek Harness 注册低 Token、渐进式披露的 Rust 工程规范技能。编写、审查、重构或调试 Rust 代码，设计 API，处理错误，以及使用 unsafe/FFI 时自动触发；在 Rust 工作区还可注入 cargo fmt / clippy 提醒。启用后即可在编码时获得风格与安全防线。"
+    "description": "为 DeepSeek Harness 注册低 Token、渐进式披露的 Rust 工程规范技能。编写、审查、重构或调试 Rust 代码，设计 API，处理错误，以及使用 unsafe/FFI 时自动触发；在 Rust 工作区还可注入一句简短的工具链提醒（不含具体 cargo 命令）。启用后即可在编码时获得风格与安全防线。"
   }
 }
