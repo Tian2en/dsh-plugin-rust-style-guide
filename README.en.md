@@ -8,7 +8,7 @@ A **V2 progressive-disclosure Rust engineering style guide plugin** for [DeepSee
 
 ## Directory structure
 
-Based on the real repository files (24 files):
+Based on the real repository files (25 files):
 
 ```text
 dsh-plugin-rust-style-guide/
@@ -45,11 +45,12 @@ dsh-plugin-rust-style-guide/
 │           ├── testing-performance-and-dependencies.md
 │           └── unsafe-and-ffi.md
 └── tests/
+    ├── cordis-load.test.js
     ├── detect-cargo.test.js
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The three `node:test` files under `tests/` contain 37 test cases in total: 33 run under any Node runtime, and 4 "real Cordis" cases load the plugin through `@deepseek-ai/cordis` (they skip automatically under plain Node and pass 4/4 under the DSH runtime; see below).
+`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The three `node:test` files under `tests/` contain 39 test cases in total: on this machine (Windows) 35 pass, 4 skip (the "real Cordis" cases), 0 fail; `detect-cargo.test.js` has one Windows-only path case that is additionally skipped on Linux CI (34 passed / 5 skipped there, still 39 total). The real-Cordis cases load the plugin through `@deepseek-ai/cordis` (they skip automatically under plain Node and pass 4/4 under the DSH runtime; see below).
 
 ## Installation
 
@@ -132,15 +133,15 @@ Routing principles: inspect the task and involved files before deciding what to 
 
 **Both must be true and the `systemPrompt` service must be available** for the hint to actually appear. `systemPrompt` is obtained through the optional `ctx.get('systemPrompt')`; `inject` declares only `['skills']`. When the service is missing, a switch is explicitly `false`, an invalid type falls back to defaults, or no manifest is found, injection is silently skipped while skill registration still completes.
 
-The plugin also exports `Config` (defined with the host-shared `@deepseek-ai/schemastery`), so these two options are an **editable form** in plugin settings and the schema supplies the defaults (`Config.listConfigs` reports `status: "schema"` for this entry). `Config` is exported only when a schema library resolves: a normal install sits under the profile's `node_modules` and resolves directly, while a local `link:` install falls back to `DSH_PROFILE_DIR` or `~/.dsh/profiles/*/node_modules`. When nothing resolves, `Config` is simply not exported — the plugin works exactly the same, only without the form.
+The plugin also exports `Config` (defined with the host-shared `@deepseek-ai/schemastery`), so the host applies those defaults when it validates this row's `config` (`Config.listConfigs` reports `status: "schema"` for this entry). **That does not generate a GUI form by itself**: the detail page's config area is the client slot `plugins.item`, which needs a plugin-supplied client half to render; this bundle is host-only, so there is **no visual switch today** — to change the two options, edit this row's `config` in the profile, or use the host's `configEditor` service (`ctx.get('configEditor').edit(entry, fn)`). `Config` is exported only when a schema library resolves: a normal install sits under the profile's `node_modules` and resolves directly, while a local `link:` install falls back to `DSH_PROFILE_DIR` or `~/.dsh/profiles/*/node_modules`. When nothing resolves, `Config` is simply not exported — the plugin works exactly the same, only the host cannot validate those two fields against a schema.
 
 ## Supported DSH version and verification
 
-- [package.json](package.json): `version: 2.0.0`, `engines.dsh: ^0.2.3-alpha.2`, `peerDependencies.cordis: ^4.0.0`; the target runtime is **DSH 0.2.3-alpha.2**.
+- [package.json](package.json): `version: 2.0.0`, `engines.dsh: ^0.2.3-alpha.2`; cordis is provided by the host and the plugin does not declare it as a peer dependency (no `peerDependencies` field), avoiding misleading warnings on `link:` installs; the target runtime is **DSH 0.2.3-alpha.2**.
 - The implementation uses `ctx.skills.register(...)`, `ctx.get('systemPrompt')`, and `systemPrompt.context(...)`; no unverified legacy interface names or events were restored.
 - Verification performed (results from this run):
   - `node scripts/validate.js` → **18 checks all PASS, exit code 0** ([scripts/validate.js](scripts/validate.js));
-  - `node --test tests/` → **37 cases: 33 passed, 4 skipped (real-Cordis cases), 0 failed, exit code 0** (Node v26.13.1; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js), [tests/cordis-load.test.js](tests/cordis-load.test.js)).
+  - `node --test tests/` → **39 cases: 35 passed, 4 skipped (real-Cordis cases), 0 failed, exit code 0 on this machine (Windows)** (Node v26.13.1; one platform-specific case is additionally skipped on Linux CI — 34 passed / 5 skipped there, still 39 total; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js), [tests/cordis-load.test.js](tests/cordis-load.test.js)).
   - Real-Cordis load: `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`, running `--test tests/cordis-load.test.js` with the DSH runtime → **4 passed / 0 skipped / 0 failed, exit code 0**, observing that `apply` really runs, a missing `systemPrompt` does not block loading, and the fiber reaches DISPOSED after `dispose`.
   - These are local checks inside the plugin repository; verification records of the host API contracts against 0.2.3-alpha.2 are in the maintainer audit `temp/v2/AUDIT.md` (outside this repository, not shipped in the package).
 
@@ -168,7 +169,7 @@ The following statements are based on the actual behaviour of [dsh/index.js](dsh
 
 - **No network access**: only Node built-in `fs` / `path` are used for local synchronous reads; there is no HTTP / fetch / network code.
 - **No telemetry**: no instrumentation, reporting, or background exfiltration.
-- **No credential reads**: no environment variables or credential files are read; logs do not print environment secrets (covered by a test in [tests/plugin.test.js](tests/plugin.test.js)).
+- **No credential reads**: no credentials or credential files are read; the only environment variables consulted are `DSH_PROFILE_DIR` and `DSH_PROFILE`, solely to locate the host-shared `@deepseek-ai/schemastery` for exporting the `Config` schema — all other environment variables are ignored; logs do not print environment secrets (covered by a test in [tests/plugin.test.js](tests/plugin.test.js)).
 - **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory and only checks whether `.git` exists there; capped at depth 64 with a `visited` guard, it stops at the filesystem root, the UNC share root, or a repository boundary marked by `.git`; it never walks directory contents, reads `.git` (directory or file), parses TOML, or touches unrelated directories.
 - **No automatic tool installation and no edits to your Rust project files**: it only reads its own [SKILL.md](skills/rust-engineering-style/SKILL.md) and `stat`s `Cargo.toml` up the path.
 

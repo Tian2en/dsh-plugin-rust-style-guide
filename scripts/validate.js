@@ -80,6 +80,8 @@ check('package.json V2 metadata', () => {
   }
   assert(!Object.prototype.hasOwnProperty.call(pkg, 'dependencies'),
     'package.json: a dependencies block must not be added (zero-dependency bundle)');
+  assert(!Object.prototype.hasOwnProperty.call(pkg, 'peerDependencies'),
+    'package.json: peerDependencies must not be reintroduced (cordis comes from the host)');
   return 'version=' + pkg.version + ', engines.dsh=' + pkg.engines.dsh;
 });
 
@@ -121,7 +123,8 @@ check('SKILL.md frontmatter and character budget', () => {
 
   // Plan §4 L2 targets ~1000-1600 target-tokenizer tokens. An earlier
   // measurement was ~1735 tokens (6940 chars), slightly above that target;
-  // the current file measures ~1599 tokens (6394 chars). Per the plan's
+  // the current file measures 6646 chars (~1662 tokens by the same chars/4
+  // estimate). Per the plan's
   // "accuracy first, record the reason" clause, the hard ceiling is relaxed
   // from the old 4800 chars to 8000 chars. A 4000-char floor prevents a
   // truncated empty shell. Do not revert this to 4800 without re-measuring.
@@ -177,6 +180,9 @@ check('asset references resolve', () => {
       seen.add(relFromRoot(found));
     }
   }
+  // Both shipped assets must actually be referenced; an empty set would make
+  // this check vacuously pass if every assets/... reference were deleted.
+  assert(seen.size >= 2, 'SKILL.md/reference docs: expected at least 2 asset references, got ' + seen.size);
   return seen.size + ' assets: ' + Array.from(seen).sort().join(', ');
 });
 
@@ -189,6 +195,9 @@ check('clippy-check.sh carries a Unix-only note', () => {
       file + ': clippy-check.sh mentioned without a Unix/chmod note');
     noted += 1;
   }
+  // At least one document must mention the helper, otherwise the check would
+  // silently pass after all mentions (and their notes) were removed.
+  assert(noted >= 1, 'expected at least one document mentioning clippy-check.sh with a Unix note');
   return noted + ' file(s) mention the helper with a Unix note';
 });
 
@@ -197,6 +206,8 @@ check('markdown relative links resolve', () => {
   const docFiles = ['README.md', 'README.en.md', 'BENCHMARK.md', 'docs/rule-matrix.md']
     .filter((f) => exists(f));
   let count = 0;
+  let sibling = 0;
+  let rootFallback = 0;
   for (const file of scanFiles().concat(docFiles)) {
     const content = read(file);
     const re = /\[[^\]]*\]\(([^)]+)\)/g;
@@ -206,23 +217,36 @@ check('markdown relative links resolve', () => {
       if (!target || /^(?:https?:|mailto:|#|\/\/)/i.test(target)) continue;
       target = target.replace(/[#?].*$/, '');
       if (!target) continue;
-      // Resolve relative to the containing file first, then fall back to the
-      // repo root: both conventions are used by the shipped docs.
+      // Resolve relative to the containing file first; only if that fails,
+      // fall back to the repo root. Record which convention was used so a
+      // growing number of root fallbacks cannot silently mask wrong paths.
       const fromFile = path.resolve(path.dirname(path.join(root, file)), target);
       const fromRoot = path.resolve(root, target);
-      const abs = fs.existsSync(fromFile) ? fromFile : fromRoot;
+      let abs = fromFile;
+      let used = 'sibling';
+      if (!fs.existsSync(abs)) {
+        abs = fromRoot;
+        used = 'root';
+      }
       assert(fs.existsSync(abs),
         file + ': broken relative link "' + m[1] + '" -> ' + relFromRoot(abs));
+      if (used === 'root') rootFallback += 1; else sibling += 1;
       count += 1;
     }
   }
-  return count + ' relative links checked';
+  // A vanishing set of links must not make this check vacuously pass. The
+  // shipped docs currently scan ~64 links; 50 leaves headroom for edits while
+  // still catching a wholesale deletion.
+  assert(count >= 50, 'expected at least 50 relative links checked, got ' + count);
+  return count + ' relative links checked (' + sibling + ' sibling, ' + rootFallback + ' root-fallback)';
 });
 
 check('no incorrect panic/UB or catch_unwind claims', () => {
-  // Conservative literal phrases only. A sentence that also contains a
-  // correction marker (e.g. "it is not UB", "do not use catch_unwind") is
-  // treated as a corrective context and is explicitly allowed.
+  // Conservative literal phrases only. A correction marker (e.g. "it is not
+  // UB", "do not use catch_unwind") is a valid corrective context only when it
+  // occurs at or before the END of the matched claim — i.e. before or inside
+  // the claim itself. A negation merely appended after the claim
+  // ("panic is UB, not abort" / "panic 是 UB，不是 abort") must NOT exempt it.
   const forbidden = [
     ['panic-is-UB (en)', /\bpanic\b[^.\n]{0,60}?\b(?:is|means|equals)\b[^.\n]{0,20}?\b(?:undefined behavior|UB)\b/i],
     ['panic-is-UB (zh)', /panic\s*(?:是|等于)\s*(?:未定义行为|UB)/i],
@@ -236,8 +260,14 @@ check('no incorrect panic/UB or catch_unwind claims', () => {
     const lines = read(file).split(/\r?\n/);
     lines.forEach((line, index) => {
       for (const [label, re] of forbidden) {
-        if (re.test(line) && !correction.test(line)) {
-          problems.push(file + ':' + (index + 1) + ': forbidden ' + label);
+        const m = re.exec(line);
+        if (!m) continue;
+        // Only text up to the end of the matched claim can negate it. Text
+        // after the match is a separate clause and cannot retroactively
+        // correct a false claim made before it.
+        const prefix = line.slice(0, m.index + m[0].length);
+        if (!correction.test(prefix)) {
+          problems.push(file + ':' + (index + 1) + ': forbidden ' + label + ' (no correction before claim)');
         }
       }
     });
@@ -252,6 +282,10 @@ check('locale metadata', () => {
     assert(exists(file), 'missing ' + file);
     const meta = JSON.parse(read(file)).meta;
     assert(meta && meta.title && meta.description, file + ' missing meta.title/description');
+    // The implementation injects only a short hint with no concrete cargo
+    // commands, so a locale text promising "cargo fmt/clippy" would be stale.
+    assert(!/cargo\s+(?:fmt|clippy)\b/i.test(meta.description),
+      file + ': description must not promise concrete cargo fmt/clippy commands');
   }
   return 'en + zh';
 });
@@ -260,6 +294,14 @@ check('icon', () => {
   assert(exists('icon.svg'), 'missing icon.svg');
   const svg = read('icon.svg');
   assert(svg.includes('<svg') && svg.includes('viewBox="0 0 36 36"'), 'icon.svg: bad SVG shape');
+  assert(svg.trimEnd().endsWith('</svg>'), 'icon.svg: missing closing </svg>');
+  const vb = /viewBox="\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*"/.exec(svg);
+  assert(vb, 'icon.svg: missing or malformed viewBox');
+  assert(Number(vb[1]) === 0 && Number(vb[2]) === 0 &&
+    Number(vb[3]) === 36 && Number(vb[4]) === 36,
+    'icon.svg: viewBox must be "0 0 36 36", got ' + vb.slice(1).join(' '));
+  assert(svg.includes('width="36"') && svg.includes('height="36"'),
+    'icon.svg: width/height must be 36');
   assert(Buffer.byteLength(svg) < 256 * 1024, 'icon.svg: exceeds 256 KiB');
   return Buffer.byteLength(svg) + ' bytes';
 });
@@ -281,6 +323,12 @@ check('manifest files whitelist includes tests/docs and no missing paths', () =>
   }
   for (const entry of files) {
     assert(pathEntryExists(entry), 'package.json files entry points to a missing path: ' + entry);
+  }
+  // Workspace/temp/CI internals must never be published.
+  const forbidden = ['temp/', '.github/', '.git/'];
+  for (const bad of forbidden) {
+    assert(!files.some((f) => f === bad || f.startsWith(bad)),
+      'package.json files must not include ' + bad);
   }
   return files.length + ' entries all resolve';
 });
@@ -321,11 +369,19 @@ check('node --test tests/', () => {
   const total = (clean.match(/^[ \t]*(?:ℹ|#)[ \t]+tests[ \t]+(\d+)/m) || [])[1] || '?';
   const passed = (clean.match(/^[ \t]*(?:ℹ|#)[ \t]+pass[ \t]+(\d+)/m) || [])[1] || '?';
   const failed = (clean.match(/^[ \t]*(?:ℹ|#)[ \t]+fail[ \t]+(\d+)/m) || [])[1] || '?';
-  const skipped = (clean.match(/^[ \t]*(?:ℹ|#)[ \t]+skipped[ \t]+(\d+)/m) || [])[1] || '0';
-  // A parse miss or a silent skip must fail loudly instead of reporting "? tests".
-  assert(total !== '?' && passed !== '?', 'tests/: could not parse the node --test summary');
+  // A parse miss must fail loudly: never default skipped to '0', or a broken
+  // parser would silently misreport skipped tests.
+  const skipped = (clean.match(/^[ \t]*(?:ℹ|#)[ \t]+skipped[ \t]+(\d+)/m) || [])[1] || '?';
+  assert(total !== '?' && passed !== '?' && failed !== '?' && skipped !== '?',
+    'tests/: could not parse the node --test summary (total/pass/fail/skipped)');
+  assert(Number(total) === Number(passed) + Number(failed) + Number(skipped),
+    'tests/: summary counts do not add up: ' + total + ' != ' +
+    passed + '+' + failed + '+' + skipped);
+  assert(Number(total) >= 39, 'tests/: expected at least 39 tests, got ' + total);
   assert(failed === '0', 'tests/: ' + failed + ' test(s) failing');
   assert(Number(passed) > 0, 'tests/: no tests actually ran');
+  // Do NOT assert an exact skipped count: Linux CI skips one extra
+  // Windows-only case in detect-cargo.test.js.
   return total + ' tests, ' + passed + ' passed, ' + failed + ' failed, ' + skipped + ' skipped';
 });
 

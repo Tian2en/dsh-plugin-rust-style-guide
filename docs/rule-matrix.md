@@ -19,10 +19,10 @@
 | 4 | 公共类型默认实现一组 Trait（must derive Debug, Clone, PartialEq, Eq, Default…） | 按类型语义分别判断 `Debug`/`Clone`/`Copy`/`PartialEq`/`Eq`/`Hash`/`Ord`/`Default`；不机械 derive，浮点不机械加 `Eq` | CONTEXT | Google | `skills/rust-engineering-style/SKILL.md:48`；`skills/rust-engineering-style/references/ownership-types-and-api.md:76` | 清单式"凑齐"忽略各 trait 语义前提：`Clone` 外部资源例外、`Copy` 需廉价稳定、`Eq` 要求自反、`Default` 需有意义 |
 | 5 | 生产代码绝对零 unwrap（Never call `.unwrap()` in non-test code） | 避免无理由 bare `unwrap()`；优先 `?`/`match`/`if let`/`let-else`；刻意 panic 用 `expect("原因")`；测试按意图处理 | AVOID + SHOULD + CONTEXT | Google + Plugin Extension | `skills/rust-engineering-style/SKILL.md:57`；`skills/rust-engineering-style/references/errors-and-docs.md:47-50` | 区分生产与测试；不为"零 panic"吞错或制造复杂分支；`unwrap_used`/`expect_used` 仅在项目已启用时使用 |
 | 6 | FFI panic 一概 UB | 按 Rust Reference 区分 Rust panic / foreign exception / unwind 与 non-unwind ABI / panic strategy：`panic=unwind` 穿越 non-unwinding 边界为 abort（非 UB）；仅真正 unwind 越过禁止 unwinding 的 frame 才是 UB | MUST | Rust Reference | `skills/rust-engineering-style/references/unsafe-and-ffi.md:39-43` | 纠正事实错误；当前文件已写对，保留并复核，不再重写成 UB（AUDIT.md §3 #6 / §4.5） |
-| 7 | 所有 FFI 入口都必须 catch_unwind | 仅在需要把 Rust panic 转为状态码、且 `panic=unwind` 生效等前提成立时评估；不能捕获 `panic=abort`，也不捕获外部异常 | SHOULD | Rustonomicon | `skills/rust-engineering-style/references/unsafe-and-ffi.md:44` | `catch_unwind` 不是默认 FFI 模板或通用 try/catch；Google 明确 "Don't call `panic::catch_unwind`" |
-| 8 | 每次 `.rs` 编辑都跑完整 Clippy / Workspace 测试 | 批量修改后按 L0–L4 分级检查，优先受影响 package / target；命令为候选而非默认 | SHOULD | Plugin Extension | `skills/rust-engineering-style/SKILL.md:64-71`；`skills/rust-engineering-style/references/testing-performance-and-dependencies.md:60-82` | 四处命令曾不一致、pedantic 被默认化、Token/工具成本失控；项目 CI / 配置优先 |
-| 9 | 只查 cwd 下 Cargo.toml | 向父目录有限查找最近 `Cargo.toml`，兼容子目录会话，到根停止并安全降级 | —（实现层，非 skill 规则） | Plugin Extension / 规划 §9.2 | `dsh/index.js:43`（当前仍是 `existsSync(path.join(cwd, 'Cargo.toml'))`，尚待修复） | 子目录会话（`workspace/crates/foo/src`）会误判为非 Rust 项目；`skills/` 下无对应规则正文，故只进映射表、不建元数据 id |
-| 10 | System Prompt 与 Skill / 脚本指令各自维护 | 统一验证决策源，取消硬编码的冲突命令；System Prompt 只说"技能存在、按需加载、批量修改后分级验证" | —（实现层/流程，非 skill 规则） | Plugin Extension / 规划 §9.3 | `dsh/index.js:160-178`（已取消硬编码命令，只注入一句按需加载提示）；`skills/rust-engineering-style/SKILL.md:64-71`（分级验证为单一来源） | 多入口命令互相矛盾；属插件实现层整改项，`skills/` 下无独立规则条目，故不建元数据 id |
+| 7 | 所有 FFI 入口都必须 catch_unwind | 仅在需要把 Rust panic 转为状态码、且 `panic=unwind` 生效等前提成立时评估；不能捕获 `panic=abort`，也不捕获外部异常 | SHOULD | Google / Rust Reference | `skills/rust-engineering-style/references/unsafe-and-ffi.md:44` | `catch_unwind` 不是默认 FFI 模板或通用 try/catch；Google 明确 "Don't call `panic::catch_unwind`" |
+| 8 | 每次 `.rs` 编辑都跑完整 Clippy / Workspace 测试 | 批量修改后按分级检查（Skill 正文 L0–L3，专项参考扩展为 L0–L4），优先受影响 package / target；命令为候选而非默认 | SHOULD | Plugin Extension | `skills/rust-engineering-style/SKILL.md:64-71`；`skills/rust-engineering-style/references/testing-performance-and-dependencies.md:60-82` | 四处命令曾不一致、pedantic 被默认化、Token/工具成本失控；项目 CI / 配置优先 |
+| 9 | 只查 cwd 下 Cargo.toml | 向父目录有限查找最近 `Cargo.toml`，兼容子目录会话，到根停止并安全降级 | —（实现层，非 skill 规则） | Plugin Extension / 规划 §9.2 | `dsh/index.js:29-89`（`findCargoManifest` 已实现向上有限查找，含 `.git` 仓库边界、深度上限 64 与防环；旧 `existsSync(cwd)` 逻辑已不存在） | 子目录会话（`workspace/crates/foo/src`）会误判为非 Rust 项目；`skills/` 下无对应规则正文，故只进映射表、不建元数据 id |
+| 10 | System Prompt 与 Skill / 脚本指令各自维护 | 统一验证决策源，取消硬编码的冲突命令；System Prompt 只说"技能存在、按需加载、批量修改后分级验证" | —（实现层/流程，非 skill 规则） | Plugin Extension / 规划 §9.3 | `dsh/index.js:14,262-305`（`PROMPT_TEXT` 在 L14，注入逻辑在 `apply` 的 L262-305 按需调用，文案 68 字符且不含任何具体 cargo 命令）；`skills/rust-engineering-style/SKILL.md:64-71`（分级验证为单一来源） | 多入口命令互相矛盾；属插件实现层整改项，`skills/` 下无独立规则条目，故不建元数据 id |
 
 > 第 9、10 项是插件实现/流程整改项，满足 §7 覆盖要求，但不属于 Skill 规则正文，因此不在第 2 节元数据清单中建 id。
 
@@ -124,7 +124,7 @@
   exceptions: ["trivial functions need no example", "plain // for implementation comments"]
   verification: [manual-review, cargo-doc]
 
-# 证据: skills/rust-engineering-style/references/unsafe-and-ffi.md:17-19 · 关键词: soundness / // SAFETY: / # Safety
+# 证据: skills/rust-engineering-style/references/unsafe-and-ffi.md:16-19 · 关键词: soundness / // SAFETY: / # Safety
 - id: UNS-SAFETY-001
   strength: MUST (soundness) / SHOULD (# Safety docs)
   source: Rust Reference / Google (// SAFETY:) / Rust API Guidelines · Clippy (# Safety)
@@ -196,12 +196,12 @@
   exceptions: ["detached task with explicit lifetime and error handling"]
   verification: [manual-review, targeted-test]
 
-# 证据: skills/rust-engineering-style/SKILL.md:66 + references/testing-performance-and-dependencies.md:60-82 · 关键词: verify a batch / Levels 0-4 / candidates not defaults
+# 证据: skills/rust-engineering-style/SKILL.md:66 + references/testing-performance-and-dependencies.md:60-82 · 关键词: verify a batch (SKILL.md §9 = Levels 0-3) / Levels 0-4 (testing reference only) / candidates not defaults
 - id: VER-LEVEL-001
   strength: SHOULD
   source: Plugin Extension
   scope: [verification, ci, tooling]
-  summary: "按批次分级验证（L0–L4），命令为候选而非默认；项目 CI/已配置命令优先，不因每次文件编辑重跑全套；未运行不得声称通过 / Verify a batch by level; commands are candidates, project CI takes precedence, never claim an unrun check passed."
+  summary: "按批次分级验证（Skill 正文 L0–L3，专项参考扩展至 L0–L4），命令为候选而非默认；项目 CI/已配置命令优先，不因每次文件编辑重跑全套；未运行不得声称通过 / Verify a batch by level; commands are candidates, project CI takes precedence, never claim an unrun check passed."
   exceptions: ["Level 4 Miri/audit/deny/Criterion only for specialized reviews or explicit request"]
   verification: [manual-review, report-exit-status]
 
@@ -233,7 +233,7 @@
 | ERR-TYPE-001 | `references/errors-and-docs.md:17-19` | do not erase into String / structured error | Do not erase errors into String; keep structured, distinguishable errors |
 | ERR-UNWRAP-001 | `SKILL.md:57`；`references/errors-and-docs.md:47-50` | bare unwrap / expect("reason") / production vs test | Avoid bare unwrap; use expect("reason"); production and test rules differ |
 | DOC-RUSTDOC-001 | `SKILL.md:62`；`references/errors-and-docs.md:65-68` | rustdoc / # Errors / # Panics / # Safety | Public items need rustdoc with behavior, errors, panics, safety and boundaries |
-| UNS-SAFETY-001 | `references/unsafe-and-ffi.md:17-19` | soundness / // SAFETY: / # Safety | unsafe does not exempt UB rules; every block needs // SAFETY: |
+| UNS-SAFETY-001 | `references/unsafe-and-ffi.md:16-19` | soundness / // SAFETY: / # Safety | unsafe does not exempt UB rules; every block needs // SAFETY: |
 | UNS-PTR-001 | `references/unsafe-and-ffi.md:23-25` | non-null not valid / from_raw_parts / provenance | A non-null pointer is not necessarily valid; a null check alone is insufficient |
 | UNS-TRANSMUTE-001 | `references/unsafe-and-ffi.md:26-27` | transmute / const provenance UB | Avoid transmute; never transmute a provenance pointer to an integer in const |
 | FFI-LAYOUT-001 | `references/unsafe-and-ffi.md:31-33` | no Rust-owned layout / repr(C) / who frees | Do not pass Rust-owned layout types across FFI; define ownership and freeing side |
@@ -241,7 +241,7 @@
 | FFI-CATCH-001 | `references/unsafe-and-ffi.md:44` | catch_unwind / not default template | Do not use catch_unwind as a default FFI template or general try/catch |
 | ASYNC-LOCK-001 | `references/async-and-concurrency.md:27-29` | Guard across .await / Send bound | Do not hold a sync MutexGuard/RwLockGuard across .await |
 | ASYNC-TASK-001 | `references/async-and-concurrency.md:47-48` | bounded background work / detached task | Bound background work; give each task a lifecycle and shutdown |
-| VER-LEVEL-001 | `SKILL.md:66`；`references/testing-performance-and-dependencies.md:60-82` | verify a batch / Levels 0-4 / candidates | Verify a batch by level; candidates, not defaults; project CI takes precedence |
+| VER-LEVEL-001 | `SKILL.md:66`；`references/testing-performance-and-dependencies.md:60-82` | verify a batch / L0-3 in SKILL, L0-4 in testing ref / candidates | Verify a batch by level; candidates, not defaults; project CI takes precedence |
 | DEP-ADD-001 | `references/testing-performance-and-dependencies.md:51-53` | check Cargo.toml / no auto-upgrade / audit & deny | State necessity before adding a dependency; audit/deny are extra checks |
 
 > 上表中的 `SKILL.md` = `skills/rust-engineering-style/SKILL.md`，`references/…` = `skills/rust-engineering-style/references/…`（完整相对路径已在第 2 节各条 `# 证据` 注释中给出）。
@@ -277,9 +277,9 @@
 | 5 | Never call `.unwrap()` in non-test code | 绝对化；生产/测试应分开，刻意 panic 用 `expect("原因")`，不为"零 panic"吞错 | 改为 AVOID + SHOULD + CONTEXT；AUDIT.md §3 #5 / §4.4 |
 | 6 | FFI 边界的 Rust panic 一概是 UB | 事实错误：Rust Reference 下 `panic=unwind` + non-unwinding 边界是 abort 非 UB；仅真正 unwind 越过禁止 unwinding frame 才 UB | 当前 `unsafe-and-ffi.md:39-43` 已写对，保留复核；AUDIT.md §3 #6 / §4.5（规划前提过时） |
 | 7 | 所有 FFI 入口必须 `catch_unwind` | 非通用模板；不能捕获 `panic=abort`，不捕获外部异常；Google 明确 "Don't call `panic::catch_unwind`" | 改为按需评估的 SHOULD；AUDIT.md §3 #7 / §4.6 |
-| 8 | 每次编辑跑全量 Clippy（含 pedantic）/ Workspace 测试 | 四处命令不一致、pedantic 默认化、Token/工具成本失控 | 改为 L0–L4 分级、候选命令；AUDIT.md §3 #8 / §5.1 |
-| 9 | 仅查 cwd 下的 Cargo.toml | 子目录会话误判为非 Rust 项目 | 需实现向上有限查找；当前 `dsh/index.js:43` 仍为旧逻辑（未修改）；AUDIT.md §3 #9 |
-| 10 | System Prompt / Skill / 脚本指令各自维护 | 多入口命令互相矛盾，违反"单一验证决策源" | 需统一；当前 `dsh/index.js:47` 仍硬编码命令（未修改）；AUDIT.md §5.1 / 规划 §7 |
+| 8 | 每次编辑跑全量 Clippy（含 pedantic）/ Workspace 测试 | 四处命令不一致、pedantic 默认化、Token/工具成本失控 | 改为分级验证（Skill 正文 L0–L3、专项参考 L0–L4）、候选命令；AUDIT.md §3 #8 / §5.1 |
+| 9 | 仅查 cwd 下的 Cargo.toml | 子目录会话误判为非 Rust 项目 | 需实现向上有限查找；当前 `dsh/index.js:29-89` 已实现（向上有限查找 + `.git` 仓库边界，已整改）；AUDIT.md §3 #9 |
+| 10 | System Prompt / Skill / 脚本指令各自维护 | 多入口命令互相矛盾，违反"单一验证决策源" | 需统一；当前 `dsh/index.js:14,262-305` 已改为按需注入 68 字符提示、不含硬编码 cargo 命令（已整改）；AUDIT.md §5.1 / 规划 §7 |
 | 11 | "SKILL.md 约 918 tokens / L1 约 88 tokens"（按 4 字符/token 估算） | 实测字符数为 6982（旧状态），规划要求用目标 Tokenizer 实测，不能 chars/4 后宣称精确值 | 数字作废；AUDIT.md §4.7 / §5.4 |
 | 12 | "`catch_unwind` 阻止 panic 跨 C 边界"（基准叙述） | 易被误读为通用默认方案 | 措辞待修正；AUDIT.md §4.6（`BENCHMARK.md:31`） |
 | 13 | `chmod +x` 作为 Unix 通用要求 | 环境特定；需按 PowerShell / Git Bash / WSL / Unix 分别核对 | 作废通用要求；AUDIT.md §5.7（README 相关叙述） |
@@ -288,8 +288,8 @@
 
 ## 6. 边界与未核实（UNCERTAIN）
 
-- `temp/v2/AUDIT.md` 反映的是较早工作区快照：其中称 `SKILL.md` 为 6982 字符的 v1 风格、存在 `references/crate-and-async.md`。当前真实仓库的 `SKILL.md` 已是 V2 风格（90 行）、`references/` 为 6 份目标文件，`crate-and-async.md` 不在其中。本矩阵的"所在文件"与行号以当前真实文件为准，AUDIT.md 仅作历史回溯。
-- `dsh/index.js:43,47` 的 Cargo 检测与硬编码验证命令截至本文件编写时仍为旧实现；本维护者任务只允许新建本文件，未修改它。第 1 节 #9/#10 记录的是待整改项，不代表已落地。
+- `temp/v2/AUDIT.md` 反映的是较早工作区快照：其中称 `SKILL.md` 为 6982 字符的 v1 风格、存在 `references/crate-and-async.md`。当前真实仓库的 `SKILL.md` 已是 V2 风格（91 行）、`references/` 为 6 份目标文件，`crate-and-async.md` 不在其中。本矩阵的"所在文件"与行号以当前真实文件为准，AUDIT.md 仅作历史回溯。
+- `dsh/index.js` 的 Cargo 检测与按需提示已落地（`findCargoManifest` 在 L29-89；`PROMPT_TEXT` 在 L14，注入在 L262-305；文案 68 字符且不含任何具体 cargo 命令），本维护者任务未修改该文件。第 1 节 #9/#10 记录的历史待整改项现已整改，证据见上。
 - 未运行 `git`，也未运行 `scripts/validate.js`（按任务约束）；本文件不声称任何测试通过。
 - `[chrome]` / `[Fuchsia]` 的具体条目数量取决于 Google 原文的完整程度；第 4 节只列 skill 正文中显式标注或明显环境相关的项。
 - 本文件不含任何新增依赖；`exceptions` 中提到的 `miri` / `cargo doc` / `clippy` 均为工具候选而非强制必跑项。

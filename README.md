@@ -8,7 +8,7 @@
 
 ## 目录结构
 
-以仓库真实文件为准（共 24 个文件）：
+以仓库真实文件为准（共 25 个文件）：
 
 ```text
 dsh-plugin-rust-style-guide/
@@ -45,11 +45,12 @@ dsh-plugin-rust-style-guide/
 │           ├── testing-performance-and-dependencies.md
 │           └── unsafe-and-ffi.md
 └── tests/
+    ├── cordis-load.test.js
     ├── detect-cargo.test.js
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下三个 `node:test` 文件共 37 条用例：33 条在任何 Node 运行时下执行，4 条「真实 Cordis」用例通过 `@deepseek-ai/cordis` 装载插件（普通 Node 下自动跳过，用 DSH 运行时执行时 4/4 通过，详见下节）。
+`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下三个 `node:test` 文件共 39 条用例：本机（Windows）35 通过、4 跳过（真实 Cordis 用例）、0 失败；其中 `detect-cargo.test.js` 有一条 Windows 路径专属用例，在 Linux CI 上会额外跳过（即 34 过 / 5 跳过，总数仍为 39）。真实 Cordis 用例通过 `@deepseek-ai/cordis` 装载插件（普通 Node 下自动跳过，用 DSH 运行时执行时 4/4 通过，详见下节）。
 
 ## 安装
 
@@ -132,15 +133,15 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 **两项都为真、且 `systemPrompt` 服务可用时**提醒才会真正出现。`systemPrompt` 通过可选 `ctx.get('systemPrompt')` 获取，`inject` 仅声明 `['skills']`：服务缺失、配置关闭（显式 `false`）、无效类型回退默认值、或找不到 manifest 时，静默跳过注入，技能注册仍照常完成。
 
-插件同时导出 `Config`（用宿主共享的 `@deepseek-ai/schemastery` 定义），所以这两项在插件设置里是**可编辑表单**，默认值也由 schema 提供（`Config.listConfigs` 对该条目返回 `status: "schema"`）。`Config` 只在能解析到 schema 库时才导出：正常安装时插件位于 profile 的 `node_modules` 下可直接命中；本地 `link:` 安装则回落到 `DSH_PROFILE_DIR` 或 `~/.dsh/profiles/*/node_modules`。解析不到时不导出 `Config`，插件功能不受影响，只是没有表单。
+插件同时导出 `Config`（用宿主共享的 `@deepseek-ai/schemastery` 定义），宿主据此在校验该行 `config` 时套用默认值（`Config.listConfigs` 对该条目返回 `status: "schema"`）。**注意这不会自动生成 GUI 表单**：插件详情页的配置区是客户端插槽 `plugins.item`，要由插件自带的 client 端渲染，本插件是纯 Host 插件，因此目前**没有可视化开关**；要改这两项，请编辑 profile 中该行的 `config`，或通过宿主的 `configEditor` 服务（`ctx.get('configEditor').edit(entry, fn)`）。`Config` 只在能解析到 schema 库时才导出：正常安装时插件位于 profile 的 `node_modules` 下可直接命中；本地 `link:` 安装则回落到 `DSH_PROFILE_DIR` 或 `~/.dsh/profiles/*/node_modules`。解析不到时不导出 `Config`，插件功能不受影响，只是宿主无法按 schema 校验这两个字段。
 
 ## 支持的 DSH 版本与实测方法
 
-- [package.json](package.json)：`version: 2.0.0`、`engines.dsh: ^0.2.3-alpha.2`、`peerDependencies.cordis: ^4.0.0`；目标运行版本为 **DSH 0.2.3-alpha.2**。
+- [package.json](package.json)：`version: 2.0.0`、`engines.dsh: ^0.2.3-alpha.2`；cordis 由宿主提供，插件不声明该 peer 依赖（不设 `peerDependencies` 字段），避免 `link:` 安装时产生误导性警告；目标运行版本为 **DSH 0.2.3-alpha.2**。
 - 实现使用 `ctx.skills.register(...)`、`ctx.get('systemPrompt')` 与 `systemPrompt.context(...)`，未恢复未经验证的旧接口名或事件。
 - 实测方法（本次执行结果）：
   - `node scripts/validate.js` → **18 项检查全部 PASS，退出码 0**（[scripts/validate.js](scripts/validate.js)）；
-  - `node --test tests/` → **37 条用例：33 通过、4 跳过（真实 Cordis 用例）、0 失败，退出码 0**（Node v26.13.1；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)、[tests/cordis-load.test.js](tests/cordis-load.test.js)）。
+  - `node --test tests/` → **39 条用例：本机（Windows）35 通过、4 跳过（真实 Cordis 用例）、0 失败，退出码 0**（Node v26.13.1；Linux CI 上平台专属用例会额外跳过一条，为 34 过 / 5 跳过，总数仍为 39；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)、[tests/cordis-load.test.js](tests/cordis-load.test.js)）。
   - 真实 Cordis 装载：以 `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules` 用 DSH 运行时执行 `--test tests/cordis-load.test.js` → **4 通过 / 0 跳过 / 0 失败，退出码 0**，实测 `apply` 被真实调用、缺 `systemPrompt` 不阻塞加载、`dispose` 后 fiber 进入 DISPOSED。
   - 以上为插件仓库内的本地校验；宿主 API 契约针对 0.2.3-alpha.2 的验证记录见维护者审计报告 `temp/v2/AUDIT.md`（仓库外文件，不随包发布）。
 
@@ -168,7 +169,7 @@ Skill 内（[SKILL.md §9](skills/rust-engineering-style/SKILL.md)）为 **Level
 
 - **不联网**：仅使用 Node 内置 `fs` / `path` 做本地同步读取，没有 HTTP / fetch / 网络请求代码。
 - **无遥测**：没有任何埋点、上报或后台外传。
-- **不读凭据**：不读取环境变量或凭据文件；日志不打印环境秘密（[tests/plugin.test.js](tests/plugin.test.js) 有覆盖测试）。
+- **不读凭据**：不读取凭据或凭据文件；仅读取 `DSH_PROFILE_DIR` 与 `DSH_PROFILE` 两个环境变量，且仅用于定位宿主共用的 `@deepseek-ai/schemastery` 以导出 `Config` schema，其余环境变量一律不读取；日志不打印环境秘密（[tests/plugin.test.js](tests/plugin.test.js) 有覆盖测试）。
 - **不扫描整个磁盘**：`findCargoManifest(cwd)` 只对每层目录 `stat` 固定文件名 `Cargo.toml`，并对该目录的 `.git` 仅做存在性判断；深度上限 64、`visited` 防环，到文件系统根、UNC 共享根或含 `.git` 的仓库边界停止；不遍历目录内容、不读取 `.git`（目录或文件）、不解析 TOML、不访问无关目录。
 - **不自动安装工具、不修改用户的 Rust 项目文件**：只读取自身 [SKILL.md](skills/rust-engineering-style/SKILL.md) 与逐层 `stat` 的 `Cargo.toml`。
 
