@@ -49,7 +49,7 @@ dsh-plugin-rust-style-guide/
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下两个 `node:test` 文件共 29 条用例。
+`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下三个 `node:test` 文件共 37 条用例：33 条在任何 Node 运行时下执行，4 条「真实 Cordis」用例通过 `@deepseek-ai/cordis` 装载插件（普通 Node 下自动跳过，用 DSH 运行时执行时 4/4 通过，详见下节）。
 
 ## 安装
 
@@ -62,6 +62,8 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 也可以在 DSH Web GUI 中操作：**插件 → 添加插件 → 选择本目录**。
 
 本包声明了 `dsh.bundle.patch`（见 [cordis.patch.yml](cordis.patch.yml)），因此也可通过 `plugin_manager install_bundle <绝对目录路径>` 安装。该方法是否可用取决于当前环境与工具权限。
+
+> **关于 `package.json` 的 `dsh.skills`**：该字段是对早期插件清单格式的兼容声明，经对本机 DSH 0.2.3-alpha.2 安装树的核查（`dsh-package-manifest` 的 `DshManifest` 类型只声明 `manifestVersion`/`bundle`/`profile`/`client`，无 `skills`；对 `manifest.dsh` 的全部 92 处字段读取也未触及 `skills`），**当前版本不消费该字段**。真正生效的注册路径是 [dsh/index.js](dsh/index.js) 中的 `ctx.skills.register(...)`。保留该字段不影响运行，但不要把它当作注册依据。
 
 ## 参考来源与优先级
 
@@ -83,6 +85,8 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 > node -e 'const fs=require("fs");const s=fs.readFileSync("skills/rust-engineering-style/SKILL.md","utf8");console.log(s.length, Math.round(s.length/4))'
 > ```
 > 精确预算必须用目标模型的 Tokenizer 重测；本文所有「约 N tokens」均不得当作精确成本引用。
+>
+> **为什么用 chars÷4**：宿主 DSH 0.2.3-alpha.2 自带的 `@deepseek-ai/dsh-token-meter` 用的就是同一口径——其 `src/estimate.ts` 中 `CHARS_PER_TOKEN = 4`，README 明确写「A per-provider exact tokenizer is not decided」（未决定引入按 provider 的精确 tokenizer），并注明该启发式会低估 CJK 文本与 JSON schema。因此本文的估算与宿主自身的估算口径一致；本轮已在本机安装树核查确认，但两者**都仍是估算**。
 
 | 层 | 内容与含义 | 加载时机 | 实测字符数 | 粗估 tokens |
 |---|---|---|---|---|
@@ -123,7 +127,7 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 [`exports.apply(ctx, config)`](dsh/index.js) 读取两个配置项，**默认均为 `true`**：
 
-- `autoInjectOnRustRepo`：允许在「会话工作目录（含祖先目录）存在 `Cargo.toml`」时启用系统提示注入机制；由 `findCargoManifest(cwd)` 有限向上查找，深度上限 64、到文件系统根/UNC 共享根停止。
+- `autoInjectOnRustRepo`：允许在「会话工作目录（含祖先目录）存在 `Cargo.toml`」时启用系统提示注入机制；由 `findCargoManifest(cwd)` 有限向上查找，深度上限 64，到文件系统根/UNC 共享根或最近的 `.git` 仓库边界停止（边界层自身仍会检查）。
 - `enforceToolingReminder`：允许注入一句工具链提醒；当前实现只注入上述 68 字符文本，**不再硬编码 `cargo fmt` / `cargo clippy` 等具体命令**。
 
 **两项都为真、且 `systemPrompt` 服务可用时**提醒才会真正出现。`systemPrompt` 通过可选 `ctx.get('systemPrompt')` 获取，`inject` 仅声明 `['skills']`：服务缺失、配置关闭（显式 `false`）、无效类型回退默认值、或找不到 manifest 时，静默跳过注入，技能注册仍照常完成。
@@ -134,7 +138,8 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 - 实现使用 `ctx.skills.register(...)`、`ctx.get('systemPrompt')` 与 `systemPrompt.context(...)`，未恢复未经验证的旧接口名或事件。
 - 实测方法（本次执行结果）：
   - `node scripts/validate.js` → **18 项检查全部 PASS，退出码 0**（[scripts/validate.js](scripts/validate.js)）；
-  - `node --test tests/` → **29 条用例全部通过，退出码 0**（Node v26.13.1；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)）。
+  - `node --test tests/` → **37 条用例：33 通过、4 跳过（真实 Cordis 用例）、0 失败，退出码 0**（Node v26.13.1；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)、[tests/cordis-load.test.js](tests/cordis-load.test.js)）。
+  - 真实 Cordis 装载：以 `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules` 用 DSH 运行时执行 `--test tests/cordis-load.test.js` → **4 通过 / 0 跳过 / 0 失败，退出码 0**，实测 `apply` 被真实调用、缺 `systemPrompt` 不阻塞加载、`dispose` 后 fiber 进入 DISPOSED。
   - 以上为插件仓库内的本地校验；宿主 API 契约针对 0.2.3-alpha.2 的验证记录见维护者审计报告 `temp/v2/AUDIT.md`（仓库外文件，不随包发布）。
 
 ## 验证分级与命令示例
@@ -162,7 +167,7 @@ Skill 内（[SKILL.md §9](skills/rust-engineering-style/SKILL.md)）为 **Level
 - **不联网**：仅使用 Node 内置 `fs` / `path` 做本地同步读取，没有 HTTP / fetch / 网络请求代码。
 - **无遥测**：没有任何埋点、上报或后台外传。
 - **不读凭据**：不读取环境变量或凭据文件；日志不打印环境秘密（[tests/plugin.test.js](tests/plugin.test.js) 有覆盖测试）。
-- **不扫描整个磁盘**：`findCargoManifest(cwd)` 只对每层目录 `stat` 固定文件名 `Cargo.toml`，深度上限 64、`visited` 防环、到文件系统根或 UNC 共享根停止；不遍历目录内容、不解析 TOML、不访问无关目录。
+- **不扫描整个磁盘**：`findCargoManifest(cwd)` 只对每层目录 `stat` 固定文件名 `Cargo.toml`，并对该目录的 `.git` 仅做存在性判断；深度上限 64、`visited` 防环，到文件系统根、UNC 共享根或含 `.git` 的仓库边界停止；不遍历目录内容、不读取 `.git`（目录或文件）、不解析 TOML、不访问无关目录。
 - **不自动安装工具、不修改用户的 Rust 项目文件**：只读取自身 [SKILL.md](skills/rust-engineering-style/SKILL.md) 与逐层 `stat` 的 `Cargo.toml`。
 
 ## 自定义规则 vs Google 原文；环境专属规则

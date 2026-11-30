@@ -63,13 +63,61 @@ test('4. nested Cargo projects pick the nearest manifest', (t) => {
   assert.equal(findCargoManifest(cwd), expected);
 });
 
-test('5. a non-Rust directory returns null', (t) => {
+test('5. a non-Rust directory does not return a manifest from the temp tree', (t) => {
   const root = makeTempRoot(t);
   const plain = mkdirs(root, 'docs', 'notes');
   fs.writeFileSync(path.join(plain, 'README.md'), 'not rust');
-  // Use an isolated fake fs so an unrelated ancestor manifest cannot affect the result.
-  const fakeFs = { statSync() { throw missing(); } };
-  assert.equal(findCargoManifest(plain, { fs: fakeFs }), null);
+
+  const found = findCargoManifest(plain);
+  // This temp tree contains no Cargo.toml. If a real ancestor of the OS temp
+  // dir happens to have one, surfacing that unrelated ancestor is acceptable;
+  // what must never happen is a manifest from inside this temp tree.
+  if (found === null) return;
+  assert.ok(
+    found !== path.join(root, 'Cargo.toml') && !found.startsWith(root + path.sep),
+    `a manifest from the temp tree must not be returned: ${found}`,
+  );
+});
+
+test('5a. a .git directory stops the upward walk before an ancestor manifest', (t) => {
+  const root = makeTempRoot(t);
+  const ancestor = mkdirs(root, 'unrelated-parent');
+  touchManifest(ancestor); // manifest above the repository boundary
+  const repo = mkdirs(ancestor, 'worktree');
+  fs.mkdirSync(path.join(repo, '.git')); // directory form of the repo marker
+  const cwd = mkdirs(repo, 'src', 'deep');
+
+  assert.equal(findCargoManifest(cwd), null);
+});
+
+test('5b. a .git file also stops the upward walk before an ancestor manifest', (t) => {
+  const root = makeTempRoot(t);
+  const ancestor = mkdirs(root, 'superproject');
+  touchManifest(ancestor);
+  const submodule = mkdirs(ancestor, 'submodule');
+  fs.writeFileSync(path.join(submodule, '.git'), 'gitdir: ../.git/modules/submodule\n');
+  const cwd = mkdirs(submodule, 'src');
+
+  assert.equal(findCargoManifest(cwd), null);
+});
+
+test('5c. .git and Cargo.toml in the same level still return that manifest', (t) => {
+  const root = makeTempRoot(t);
+  fs.mkdirSync(path.join(root, '.git'));
+  const expected = touchManifest(root);
+  const cwd = mkdirs(root, 'crates', 'member', 'src');
+
+  assert.equal(findCargoManifest(cwd), expected);
+});
+
+test('5d. stopAtRepoBoundary:false walks past a .git marker', (t) => {
+  const root = makeTempRoot(t);
+  const expected = touchManifest(root); // ancestor manifest above `.git`
+  const repo = mkdirs(root, 'worktree');
+  fs.mkdirSync(path.join(repo, '.git'));
+  const cwd = mkdirs(repo, 'src');
+
+  assert.equal(findCargoManifest(cwd, { stopAtRepoBoundary: false }), expected);
 });
 
 test('6. empty, missing, null, undefined, or nonexistent cwd returns null', (t) => {

@@ -4,6 +4,9 @@ const path = require('path');
 const fs = require('fs');
 
 const MAX_SEARCH_DEPTH = 64;
+// A `.git` entry (directory or worktree/submodule file) marks a repository
+// boundary; the upward manifest walk stops at that level.
+const REPO_MARKER = '.git';
 const RUST_SKILL_NAME = 'rust-engineering-style';
 const SKILL_SOURCE = '@dsh/plugin-rust-style-guide';
 const DEFAULT_PROMPT_ORDER = 220;
@@ -17,7 +20,9 @@ const FALLBACK_DESCRIPTION = 'High-signal Rust engineering practices adapted fro
  * directory contents, never parses TOML, and never throws.
  *
  * @param {string} cwd starting directory (absolute or relative)
- * @param {{fs?: object, maxDepth?: number}} [options] test seams; maxDepth is capped at 64
+ * @param {{fs?: object, maxDepth?: number, stopAtRepoBoundary?: boolean}} [options]
+ *   test seams; maxDepth is capped at 64. stopAtRepoBoundary defaults to true:
+ *   a level containing `.git` is checked, then the walk stops there.
  * @returns {string|null} absolute path to the nearest Cargo.toml, or null
  */
 function findCargoManifest(cwd, options = {}) {
@@ -26,6 +31,13 @@ function findCargoManifest(cwd, options = {}) {
   const opts = options && typeof options === 'object' ? options : {};
   const fsApi = opts.fs && typeof opts.fs.statSync === 'function' ? opts.fs : fs;
   const statSync = fsApi.statSync.bind(fsApi);
+  // A fake fs seam without existsSync keeps the legacy (no-boundary) walk.
+  // The real fs always provides it; `.git` is only existence-checked, never read
+  // or traversed. An unreadable marker is treated as absent.
+  const existsSync = typeof fsApi.existsSync === 'function'
+    ? fsApi.existsSync.bind(fsApi)
+    : null;
+  const stopAtRepoBoundary = opts.stopAtRepoBoundary !== false;
 
   let maxDepth = MAX_SEARCH_DEPTH;
   if (Number.isInteger(opts.maxDepth) && opts.maxDepth > 0) {
@@ -51,6 +63,20 @@ function findCargoManifest(cwd, options = {}) {
       if (statSync(manifest).isFile()) return manifest;
     } catch {
       // Missing, unreadable, or permission-denied here: keep walking upward.
+    }
+
+    // Repo boundary: this level was already checked, so stop here when it
+    // contains a `.git` entry (directory or worktree/submodule file). This
+    // prevents an unrelated ancestor manifest from mislabelling a non-Rust
+    // directory as a Rust project.
+    if (stopAtRepoBoundary && existsSync) {
+      let atBoundary = false;
+      try {
+        atBoundary = existsSync(path.join(current, REPO_MARKER));
+      } catch {
+        atBoundary = false; // unreadable marker: keep walking, no throw
+      }
+      if (atBoundary) break;
     }
 
     const parent = path.dirname(current);

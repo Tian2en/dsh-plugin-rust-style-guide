@@ -249,13 +249,45 @@ test('unreadable SKILL.md logs a warning and skips registration without throwing
 });
 
 test('logs do not leak environment variables or credentials', () => {
-  const secret = 'rs-guide-test-secret-4f9a2c';
-  process.env.RS_GUIDE_TEST_SECRET = secret;
+  const secret = 'sentinel-value-12345';
+  process.env.DSH_SENTINEL_SECRET = secret;
+  const envDump = JSON.stringify(process.env); // full-serialization baseline
+
+  const originalInfo = console.info;
+  const originalWarn = console.warn;
+  const consoleLogs = [];
+  console.info = (...args) => consoleLogs.push(['info', ...args]);
+  console.warn = (...args) => consoleLogs.push(['warn', ...args]);
+
   try {
-    const ctx = makeCtx();
-    plugin.apply(ctx, {});
-    assert.ok(!JSON.stringify(ctx.logs).includes(secret));
+    // Path A: logs routed through ctx.logger.
+    const withLogger = makeCtx();
+    plugin.apply(withLogger, {});
+    assert.ok(withLogger.logs.length > 0, 'ctx.logger path should emit a log line');
+
+    // Path B: console fallback. Working skills exercise console.info; a
+    // throwing register exercises console.warn; both have no ctx.logger.
+    plugin.apply(makeCtx({ logger: undefined }), {});
+    plugin.apply(makeCtx({
+      logger: undefined,
+      skills: { register() { throw new Error('registration refused'); } },
+    }), {});
+    assert.ok(consoleLogs.some((entry) => entry[0] === 'info'),
+      'console.info fallback should be used');
+    assert.ok(consoleLogs.some((entry) => entry[0] === 'warn'),
+      'console.warn fallback should be used');
+
+    const allText = [
+      ...withLogger.logs.map((entry) => entry.join(' ')),
+      ...consoleLogs.map((entry) => entry.join(' ')),
+    ].join('\n');
+
+    assert.ok(!allText.includes(secret), 'sentinel value must not leak into logs');
+    assert.ok(!allText.includes(envDump), 'full process.env dump must not leak into logs');
+    assert.ok(!allText.includes('DSH_SENTINEL_SECRET'), 'sentinel key must not leak into logs');
   } finally {
-    delete process.env.RS_GUIDE_TEST_SECRET;
+    console.info = originalInfo;
+    console.warn = originalWarn;
+    delete process.env.DSH_SENTINEL_SECRET;
   }
 });

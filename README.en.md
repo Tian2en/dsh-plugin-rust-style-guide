@@ -49,7 +49,7 @@ dsh-plugin-rust-style-guide/
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The two `node:test` files under `tests/` contain 29 test cases in total.
+`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The three `node:test` files under `tests/` contain 37 test cases in total: 33 run under any Node runtime, and 4 "real Cordis" cases load the plugin through `@deepseek-ai/cordis` (they skip automatically under plain Node and pass 4/4 under the DSH runtime; see below).
 
 ## Installation
 
@@ -62,6 +62,8 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 Or through the DSH Web GUI: **Plugins → Add plugin → select this directory**.
 
 The package declares `dsh.bundle.patch` (see [cordis.patch.yml](cordis.patch.yml)), so it can also be installed with `plugin_manager install_bundle <absolute-dir>`. Availability of that method depends on the current environment and tool permissions.
+
+> **About `dsh.skills` in `package.json`**: the field is a compatibility declaration for an earlier plugin-manifest format. Checking the local DSH 0.2.3-alpha.2 installation tree showed the `DshManifest` type in `dsh-package-manifest` declares only `manifestVersion`/`bundle`/`profile`/`client` (no `skills`), and none of the 92 field reads on `manifest.dsh` touch `skills`, so **the current version does not consume it**. The path that actually registers the skill is `ctx.skills.register(...)` in [dsh/index.js](dsh/index.js). Keeping the field is harmless, but do not treat it as the registration source.
 
 ## Sources and priority
 
@@ -82,7 +84,9 @@ Strength labels are **MUST / SHOULD / CONTEXT / AVOID**; use `NEVER` sparingly. 
 > ```bash
 > node -e 'const fs=require("fs");const s=fs.readFileSync("skills/rust-engineering-style/SKILL.md","utf8");console.log(s.length, Math.round(s.length/4))'
 > ```
-> Exact budgets must be re-measured with the target model's Tokenizer; no "约 N tokens" figure here may be cited as an exact cost.
+> Exact budgets must be re-measured with the target model's Tokenizer; no "~N tokens" figure here may be cited as an exact cost.
+>
+> **Why chars÷4**: the host DSH 0.2.3-alpha.2 ships `@deepseek-ai/dsh-token-meter`, which uses the very same heuristic — `CHARS_PER_TOKEN = 4` in its `src/estimate.ts`, and its README states "A per-provider exact tokenizer is not decided" and notes that the heuristic underprices CJK text and JSON schemas. So these estimates agree with the host's own estimation basis; both were checked against the local installation tree this round, and **both remain estimates**.
 
 | Layer | Content and meaning | Loaded when | Measured chars | Rough tokens |
 |---|---|---|---|---|
@@ -123,7 +127,7 @@ Routing principles: inspect the task and involved files before deciding what to 
 
 [`exports.apply(ctx, config)`](dsh/index.js) reads two options, **both defaulting to `true`**:
 
-- `autoInjectOnRustRepo`: allows prompt-context injection when a `Cargo.toml` exists at or above the session cwd; resolved by `findCargoManifest(cwd)`, a bounded upward walk capped at 64 directories that stops at the filesystem root / UNC share root.
+- `autoInjectOnRustRepo`: allows prompt-context injection when a `Cargo.toml` exists at or above the session cwd; resolved by `findCargoManifest(cwd)`, a bounded upward walk capped at 64 directories that stops at the filesystem root / UNC share root or the nearest `.git` repository boundary (that level itself is still checked).
 - `enforceToolingReminder`: allows injection of a toolchain hint; the current implementation injects only the 68-character text above and **no longer hardcodes `cargo fmt` / `cargo clippy` or other specific commands**.
 
 **Both must be true and the `systemPrompt` service must be available** for the hint to actually appear. `systemPrompt` is obtained through the optional `ctx.get('systemPrompt')`; `inject` declares only `['skills']`. When the service is missing, a switch is explicitly `false`, an invalid type falls back to defaults, or no manifest is found, injection is silently skipped while skill registration still completes.
@@ -134,7 +138,8 @@ Routing principles: inspect the task and involved files before deciding what to 
 - The implementation uses `ctx.skills.register(...)`, `ctx.get('systemPrompt')`, and `systemPrompt.context(...)`; no unverified legacy interface names or events were restored.
 - Verification performed (results from this run):
   - `node scripts/validate.js` → **18 checks all PASS, exit code 0** ([scripts/validate.js](scripts/validate.js));
-  - `node --test tests/` → **29 tests all passed, exit code 0** (Node v26.13.1; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js)).
+  - `node --test tests/` → **37 cases: 33 passed, 4 skipped (real-Cordis cases), 0 failed, exit code 0** (Node v26.13.1; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js), [tests/cordis-load.test.js](tests/cordis-load.test.js)).
+  - Real-Cordis load: `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`, running `--test tests/cordis-load.test.js` with the DSH runtime → **4 passed / 0 skipped / 0 failed, exit code 0**, observing that `apply` really runs, a missing `systemPrompt` does not block loading, and the fiber reaches DISPOSED after `dispose`.
   - These are local checks inside the plugin repository; verification records of the host API contracts against 0.2.3-alpha.2 are in the maintainer audit `temp/v2/AUDIT.md` (outside this repository, not shipped in the package).
 
 ## Verification levels and command examples
@@ -162,7 +167,7 @@ The following statements are based on the actual behaviour of [dsh/index.js](dsh
 - **No network access**: only Node built-in `fs` / `path` are used for local synchronous reads; there is no HTTP / fetch / network code.
 - **No telemetry**: no instrumentation, reporting, or background exfiltration.
 - **No credential reads**: no environment variables or credential files are read; logs do not print environment secrets (covered by a test in [tests/plugin.test.js](tests/plugin.test.js)).
-- **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory, capped at depth 64 with a `visited` guard, stopping at the filesystem root or UNC share root; it never walks directory contents, parses TOML, or touches unrelated directories.
+- **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory and only checks whether `.git` exists there; capped at depth 64 with a `visited` guard, it stops at the filesystem root, the UNC share root, or a repository boundary marked by `.git`; it never walks directory contents, reads `.git` (directory or file), parses TOML, or touches unrelated directories.
 - **No automatic tool installation and no edits to your Rust project files**: it only reads its own [SKILL.md](skills/rust-engineering-style/SKILL.md) and `stat`s `Cargo.toml` up the path.
 
 ## Custom rules vs Google text; environment-specific rules
