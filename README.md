@@ -132,6 +132,8 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 **两项都为真、且 `systemPrompt` 服务可用时**提醒才会真正出现。`systemPrompt` 通过可选 `ctx.get('systemPrompt')` 获取，`inject` 仅声明 `['skills']`：服务缺失、配置关闭（显式 `false`）、无效类型回退默认值、或找不到 manifest 时，静默跳过注入，技能注册仍照常完成。
 
+插件同时导出 `Config`（用宿主共享的 `@deepseek-ai/schemastery` 定义），所以这两项在插件设置里是**可编辑表单**，默认值也由 schema 提供（`Config.listConfigs` 对该条目返回 `status: "schema"`）。`Config` 只在能解析到 schema 库时才导出：正常安装时插件位于 profile 的 `node_modules` 下可直接命中；本地 `link:` 安装则回落到 `DSH_PROFILE_DIR` 或 `~/.dsh/profiles/*/node_modules`。解析不到时不导出 `Config`，插件功能不受影响，只是没有表单。
+
 ## 支持的 DSH 版本与实测方法
 
 - [package.json](package.json)：`version: 2.0.0`、`engines.dsh: ^0.2.3-alpha.2`、`peerDependencies.cordis: ^4.0.0`；目标运行版本为 **DSH 0.2.3-alpha.2**。

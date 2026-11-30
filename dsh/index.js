@@ -2,6 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const MAX_SEARCH_DEPTH = 64;
 // A `.git` entry (directory or worktree/submodule file) marks a repository
@@ -149,6 +150,52 @@ function parseFrontmatterDescription(markdown) {
   return folded || null;
 }
 
+/**
+ * Resolve the schema library the host validates plugin config with.
+ *
+ * A normally installed plugin sits inside the profile's node_modules, so the
+ * bare specifier resolves to the same hoisted copy the loader uses. A linked
+ * install has no node_modules of its own, so fall back to the profile the host
+ * reports via DSH_PROFILE_DIR. Returning null keeps the plugin fully working
+ * without a Config schema.
+ *
+ * @returns {object|null} schemastery-style schema factory, or null
+ */
+function loadSchemaLibrary() {
+  const candidates = ['@deepseek-ai/schemastery'];
+  const modules = (dir) => path.join(dir, 'node_modules', '@deepseek-ai', 'schemastery');
+
+  if (process.env.DSH_PROFILE_DIR) candidates.push(modules(process.env.DSH_PROFILE_DIR));
+
+  // The injected hint is best-effort: discover the profile the same way the
+  // launcher does, so a linked checkout (no node_modules of its own) still finds
+  // the copy the host shares with its other plugins.
+  try {
+    const profilesRoot = path.join(os.homedir(), '.dsh', 'profiles');
+    const preferred = process.env.DSH_PROFILE;
+    if (preferred) candidates.push(modules(path.join(profilesRoot, preferred)));
+    for (const name of fs.readdirSync(profilesRoot)) {
+      candidates.push(modules(path.join(profilesRoot, name)));
+    }
+  } catch {
+    // No profiles tree (e.g. a CI checkout): keep the existing candidates.
+  }
+
+  const seen = new Set();
+  for (const spec of candidates) {
+    if (seen.has(spec)) continue;
+    seen.add(spec);
+    try {
+      const loaded = require(spec);
+      const schema = loaded && loaded.default ? loaded.default : loaded;
+      if (schema && typeof schema.object === 'function') return schema;
+    } catch {
+      // Not reachable for this install mode; try the next candidate.
+    }
+  }
+  return null;
+}
+
 exports.name = 'rust-style-guide';
 
 // Cordis `inject` entries are hard dependencies: only `skills` is required.
@@ -158,6 +205,19 @@ exports.inject = ['skills'];
 // Exposed for node:test; an extra export is ignored by the Cordis plugin loader.
 exports.findCargoManifest = findCargoManifest;
 exports.parseFrontmatterDescription = parseFrontmatterDescription;
+
+// The loader validates a row's `config` against this schema and Plugin Manager
+// renders its form from it. Declared only when a schema library resolves, so a
+// linked checkout without node_modules still loads (just without the form).
+const schemaLibrary = loadSchemaLibrary();
+if (schemaLibrary) {
+  exports.Config = schemaLibrary.object({
+    autoInjectOnRustRepo: schemaLibrary.boolean().default(true)
+      .description('Inject the short Rust hint only when a Cargo.toml is found at or above the session cwd.'),
+    enforceToolingReminder: schemaLibrary.boolean().default(true)
+      .description('Allow the short toolchain reminder; both switches must be true for it to appear.'),
+  });
+}
 
 /**
  * @param {import('cordis').Context} ctx

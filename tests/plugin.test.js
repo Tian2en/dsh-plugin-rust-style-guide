@@ -114,6 +114,29 @@ test('registered description comes from the SKILL.md frontmatter', () => {
   assert.equal(plugin.parseFrontmatterDescription(undefined), null);
 });
 
+test('Config schema is exported when a schema library is reachable', () => {
+  const { Config } = plugin;
+  if (!Config) {
+    // A linked checkout (and CI) may not have @deepseek-ai/schemastery; the
+    // plugin must still load, just without a Plugin Manager form.
+    assert.equal(Config, undefined);
+    return;
+  }
+  const defaults = Config({});
+  assert.equal(defaults.autoInjectOnRustRepo, true);
+  assert.equal(defaults.enforceToolingReminder, true);
+  const overridden = Config({ autoInjectOnRustRepo: false });
+  assert.equal(overridden.autoInjectOnRustRepo, false);
+  assert.equal(overridden.enforceToolingReminder, true);
+});
+
+test('skill registration happens whether or not Config is declared', () => {
+  const ctx = makeCtx();
+  assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  assert.equal(ctx.registrations.length, 1);
+  assert.equal(ctx.registrations[0].name, 'rust-engineering-style');
+});
+
 test('ctx.skills missing does not crash', () => {
   const ctx = makeCtx({ skills: undefined });
   assert.doesNotThrow(() => plugin.apply(ctx, {}));

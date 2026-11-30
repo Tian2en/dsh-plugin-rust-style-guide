@@ -132,6 +132,8 @@ Routing principles: inspect the task and involved files before deciding what to 
 
 **Both must be true and the `systemPrompt` service must be available** for the hint to actually appear. `systemPrompt` is obtained through the optional `ctx.get('systemPrompt')`; `inject` declares only `['skills']`. When the service is missing, a switch is explicitly `false`, an invalid type falls back to defaults, or no manifest is found, injection is silently skipped while skill registration still completes.
 
+The plugin also exports `Config` (defined with the host-shared `@deepseek-ai/schemastery`), so these two options are an **editable form** in plugin settings and the schema supplies the defaults (`Config.listConfigs` reports `status: "schema"` for this entry). `Config` is exported only when a schema library resolves: a normal install sits under the profile's `node_modules` and resolves directly, while a local `link:` install falls back to `DSH_PROFILE_DIR` or `~/.dsh/profiles/*/node_modules`. When nothing resolves, `Config` is simply not exported — the plugin works exactly the same, only without the form.
+
 ## Supported DSH version and verification
 
 - [package.json](package.json): `version: 2.0.0`, `engines.dsh: ^0.2.3-alpha.2`, `peerDependencies.cordis: ^4.0.0`; the target runtime is **DSH 0.2.3-alpha.2**.
