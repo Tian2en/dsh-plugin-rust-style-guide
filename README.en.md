@@ -63,7 +63,7 @@ Or through the DSH Web GUI: **Plugins → Add plugin → select this directory**
 
 The package declares `dsh.bundle.patch` (see [cordis.patch.yml](cordis.patch.yml)), so it can also be installed with `plugin_manager install_bundle <absolute-dir>`. Availability of that method depends on the current environment and tool permissions.
 
-> **About `dsh.skills` in `package.json`**: the field is a compatibility declaration for an earlier plugin-manifest format. Checking the local DSH 0.2.3-alpha.2 installation tree showed the `DshManifest` type in `dsh-package-manifest` declares only `manifestVersion`/`bundle`/`profile`/`client` (no `skills`), and none of the 92 field reads on `manifest.dsh` touch `skills`, so **the current version does not consume it**. The path that actually registers the skill is `ctx.skills.register(...)` in [dsh/index.js](dsh/index.js). Keeping the field is harmless, but do not treat it as the registration source.
+> **`dsh.skills` in `package.json` was removed in this version**: V2 kept the field, but checking the local DSH 0.2.3-alpha.2 installation tree showed the `DshManifest` type in `dsh-package-manifest` declares only `manifestVersion`/`bundle`/`profile`/`client`, and none of the 92 field reads on `manifest.dsh` touch `skills`, so the current version does **not** consume it. It was removed so it cannot be mistaken for the registration source. The only effective path is `ctx.skills.register(...)` in [dsh/index.js](dsh/index.js); `skills/rust-engineering-style` stays in `files` so that path can read `SKILL.md`.
 
 ## Sources and priority
 

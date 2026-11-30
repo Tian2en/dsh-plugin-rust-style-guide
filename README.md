@@ -63,7 +63,7 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 本包声明了 `dsh.bundle.patch`（见 [cordis.patch.yml](cordis.patch.yml)），因此也可通过 `plugin_manager install_bundle <绝对目录路径>` 安装。该方法是否可用取决于当前环境与工具权限。
 
-> **关于 `package.json` 的 `dsh.skills`**：该字段是对早期插件清单格式的兼容声明，经对本机 DSH 0.2.3-alpha.2 安装树的核查（`dsh-package-manifest` 的 `DshManifest` 类型只声明 `manifestVersion`/`bundle`/`profile`/`client`，无 `skills`；对 `manifest.dsh` 的全部 92 处字段读取也未触及 `skills`），**当前版本不消费该字段**。真正生效的注册路径是 [dsh/index.js](dsh/index.js) 中的 `ctx.skills.register(...)`。保留该字段不影响运行，但不要把它当作注册依据。
+> **`package.json` 的 `dsh.skills` 已在本版本删除**：V2 曾保留该字段，但核查确认当前 DSH 0.2.3-alpha.2 **不消费**它——`dsh-package-manifest` 的 `DshManifest` 类型只声明 `manifestVersion`/`bundle`/`profile`/`client`，且对 `manifest.dsh` 的全部 92 处字段读取无一触及 `skills`。为避免被误当作注册依据，该字段已移除。唯一生效的注册路径是 [dsh/index.js](dsh/index.js) 中的 `ctx.skills.register(...)`；`files` 里的 `skills/rust-engineering-style` 仍随包发布，供该路径读取 `SKILL.md`。
 
 ## 参考来源与优先级
 

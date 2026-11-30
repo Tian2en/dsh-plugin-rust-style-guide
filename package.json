@@ -34,10 +34,7 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "skills": [
-      "skills/rust-engineering-style"
-    ]
+    }
   },
   "engines": {
     "dsh": "^0.2.3-alpha.2"
