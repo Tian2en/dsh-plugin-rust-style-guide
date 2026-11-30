@@ -20,7 +20,7 @@
 
 ## Pointer preconditions
 
-- **MUST · Rust Reference**: A non-null pointer is not necessarily valid: before dereferencing, check initialization, alignment, allocation range, lifetime, aliasing, read/write permission, and `len * size_of::<T>() <= isize::MAX`; a `null` check alone is insufficient.
+- **MUST · Rust Reference**: A non-null pointer is not necessarily valid: before dereferencing, check initialization, alignment, allocation range, lifetime, aliasing, read/write permission, and that the pointee's dynamic size does not exceed `isize::MAX` (relevant for slices/wide pointers); a `null` check alone is insufficient.
 - **MUST · Rust Reference**: Do not form a reference or slice from a pointer that is dangling, misaligned, or points to uninitialized bytes; provenance must come from a live allocation.
 - **MUST · Rust Reference**: `slice::from_raw_parts(ptr, len)` requires `ptr` non-null and aligned for `T`, `len` initialized elements contiguous in a single allocation, `len * size_of::<T>() <= isize::MAX`, and no active mutable alias during use; `from_raw_parts_mut` adds exclusive write access.
 - **AVOID · Clippy**: Avoid `transmute` for integer/byte/pointer conversions; prefer `from_ne_bytes`/`to_ne_bytes`, `ptr.cast`, or checked `as` casts, and assert layout assumptions with `const _: () = assert!(size_of::<A>() == size_of::<B>());`.
@@ -41,7 +41,7 @@
 - **MUST · Rust Reference**: Only a genuine unwind past a frame that forbids unwinding is UB, e.g. a `C-unwind` function imported or transmuted as `C`, or a native exception entering a non-unwinding Rust frame.
 - **MUST · Rust Reference**: With `panic=abort`, a panic terminates without unwinding; `catch_unwind` cannot catch it, regardless of ABI.
 - **MUST · Rust Reference**: A foreign exception (e.g. C++ `throw`) entering a Rust frame that does not allow unwinding is UB; use `C-unwind` only when both sides agree to let exceptions cross.
-- **SHOULD · Google · Rust Reference**: Do not use `catch_unwind` as a default FFI template or general try/catch (Google prohibits it in first-party code except as defense in depth); consider it only to convert a Rust panic into a status code when `panic=unwind` is in effect. Catching a foreign exception with `catch_unwind` has unspecified behavior (abort or opaque `Err`) and cannot be relied on.
+- **SHOULD · Google / Rust Reference / Rustonomicon**: Do not use `catch_unwind` as a default FFI template or general try/catch (Google prohibits it in first-party code except as defense in depth, and only when never relied upon for any property); the status-code pattern comes from Rustonomicon and applies only when `panic=unwind` is in effect — this conflicts with Google's "never rely on it" stance, so use it only in projects explicitly adopting the Rustonomicon pattern. Catching a foreign exception with `catch_unwind` has unspecified behavior (abort or opaque `Err`, per Rust Reference) and cannot be relied on.
 
 ## Language-specific bindings
 

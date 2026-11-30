@@ -12,6 +12,22 @@ const SKILL_DIR = path.resolve(__dirname, '../skills/rust-engineering-style');
 const SKILL_FILE = path.join(SKILL_DIR, 'SKILL.md');
 const SKILL_CONTENT = fs.readFileSync(SKILL_FILE, 'utf8');
 
+// FIX-SPEC D2: exact prompt strings. These are known truths from the spec, not
+// values read back from the implementation under test.
+const SKILL_HINT = 'Rust skill: load rust-engineering-style per task; after a batch, pick a verification level.';
+const TOOLCHAIN_CLAUSE = ' Batch-verify with the project toolchain before reporting done.';
+const FULL_HINT = SKILL_HINT + TOOLCHAIN_CLAUSE;
+
+const REFERENCE_FILES = [
+  'async-and-concurrency.md',
+  'errors-and-docs.md',
+  'macros-and-codegen.md',
+  'ownership-types-and-api.md',
+  'testing-performance-and-dependencies.md',
+  'unsafe-and-ffi.md',
+];
+const ASSET_FILES = ['clippy-check.sh', 'module-template.rs'];
+
 function makeCtx(overrides = {}) {
   const registrations = [];
   const contexts = [];
@@ -41,16 +57,22 @@ function makeCtx(overrides = {}) {
   return ctx;
 }
 
+// B3: record every getContextOrder argument OUTSIDE the plugin's try/catch.
+// An assertion inside the mock used to be swallowed by apply(); here the mock
+// only records, and the caller asserts after apply() returns.
 function makeSystemPrompt(overrides = {}) {
-  return Object.assign({
-    getContextOrder: (name) => {
-      assert.equal(name, 'PLUGIN_CLIS');
-      return 220;
-    },
-    context: (context) => {
-      // captured by the caller's ctx when using makeCtx services
-    },
-  }, overrides);
+  const orderArgs = [];
+  const base = {
+    getContextOrder: () => 220,
+    context: () => {},
+  };
+  Object.assign(base, overrides);
+  const delegate = base.getContextOrder;
+  base.getContextOrder = typeof delegate === 'function'
+    ? (name) => { orderArgs.push(name); return delegate(name); }
+    : delegate;
+  Object.defineProperty(base, 'orderArgs', { value: orderArgs, enumerable: false });
+  return base;
 }
 
 function makeTempRoot(t) {
@@ -59,12 +81,77 @@ function makeTempRoot(t) {
   return root;
 }
 
+// Independent oracle for schemastery availability. It must NOT call
+// plugin.loadSchemaLibrary(): that is the function under test. Mirroring the
+// documented resolution paths with a bare require tells us whether a valid
+// schema exists on this machine, so mutating loadSchemaLibrary to always
+// return null cannot silently turn the Config tests into skips.
+function schemasteryIsReachable() {
+  const candidates = ['@deepseek-ai/schemastery'];
+  const modules = (dir) => path.join(dir, 'node_modules', '@deepseek-ai', 'schemastery');
+
+  if (process.env.DSH_PROFILE_DIR) candidates.push(modules(process.env.DSH_PROFILE_DIR));
+  try {
+    const profilesRoot = path.join(os.homedir(), '.dsh', 'profiles');
+    if (process.env.DSH_PROFILE) candidates.push(modules(path.join(profilesRoot, process.env.DSH_PROFILE)));
+    for (const name of fs.readdirSync(profilesRoot)) {
+      candidates.push(modules(path.join(profilesRoot, name)));
+    }
+  } catch {
+    // No profiles tree; keep the bare specifier candidate only.
+  }
+
+  for (const spec of candidates) {
+    try {
+      const loaded = require(spec);
+      const schema = loaded && loaded.default ? loaded.default : loaded;
+      if (schema && typeof schema.object === 'function' && typeof schema.boolean === 'function') {
+        return true;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return false;
+}
+
+const SCHEMA_REACHABLE = schemasteryIsReachable();
+
+function clearManifestCache() {
+  assert.equal(typeof plugin.findCargoManifest.clearCache, 'function',
+    'findCargoManifest.clearCache must be exported (FIX-SPEC D3)');
+  plugin.findCargoManifest.clearCache();
+}
+
+// Patch console.info / console.warn for the duration of `fn` and restore them
+// in a finally block. node:test runs tests in one file serially by default;
+// this lock is intentional (no `concurrency` option anywhere in this file).
+function withConsolePatched(fn, overrides = {}) {
+  const originalInfo = console.info;
+  const originalWarn = console.warn;
+  const seen = [];
+  console.info = overrides.info || ((...args) => seen.push(['info', ...args]));
+  console.warn = overrides.warn || ((...args) => seen.push(['warn', ...args]));
+  try {
+    return fn(seen);
+  } finally {
+    console.info = originalInfo;
+    console.warn = originalWarn;
+  }
+}
+
 test('module exports keep the Cordis plugin shape', () => {
   assert.equal(plugin.name, 'rust-style-guide');
   assert.equal(typeof plugin.apply, 'function');
   assert.equal(typeof plugin.findCargoManifest, 'function');
+  assert.equal(typeof plugin.parseFrontmatterDescription, 'function');
+  assert.equal(typeof plugin.loadSchemaLibrary, 'function',
+    'loadSchemaLibrary must be exported (FIX-SPEC A1 / B0)');
+  assert.equal(typeof plugin.findCargoManifest.clearCache, 'function',
+    'findCargoManifest.clearCache must be exported (FIX-SPEC D3)');
   assert.ok(Array.isArray(plugin.inject));
-  assert.ok(plugin.inject.includes('skills'));
+  assert.deepEqual(plugin.inject, ['skills'],
+    'skills must be the only hard dependency (extra entries are an undeclared hard dep)');
   assert.ok(!plugin.inject.includes('systemPrompt'), 'systemPrompt must not be a hard dependency');
 });
 
@@ -102,9 +189,12 @@ test('registered description comes from the SKILL.md frontmatter', () => {
   plugin.apply(ctx, {});
   const { description } = ctx.registrations[0];
 
-  assert.equal(description, plugin.parseFrontmatterDescription(SKILL_CONTENT));
-  assert.ok(description.length > 300,
-    `description too short (${description.length}); the trigger surface would shrink`);
+  // B2: assert against known truths from SKILL.md, never against
+  // plugin.parseFrontmatterDescription(...) itself (self-justifying assertion).
+  assert.ok(description.startsWith('Apply high-signal Rust engineering rules'),
+    `description must start with the known frontmatter text, got: ${description.slice(0, 60)}`);
+  assert.equal(description.length, 468,
+    'description must be exactly the 468-character frontmatter value');
   assert.ok(!description.includes('---'), 'frontmatter delimiters must be stripped');
   for (const term of ['unsafe', 'async', 'Result']) {
     assert.ok(description.toLowerCase().includes(term.toLowerCase()),
@@ -114,20 +204,37 @@ test('registered description comes from the SKILL.md frontmatter', () => {
   assert.equal(plugin.parseFrontmatterDescription(undefined), null);
 });
 
-test('Config schema is exported when a schema library is reachable', () => {
-  const { Config } = plugin;
-  if (!Config) {
-    // A linked checkout (and CI) may not have @deepseek-ai/schemastery; the
-    // plugin must still load, just without a Plugin Manager form.
-    assert.equal(Config, undefined);
-    return;
+// B1.1 — explicit skip instead of `if (!Config) return`. When schemastery is
+// genuinely unreachable the skip is counted and visible in TAP output.
+test('Config schema declares both switches with default true',
+  { skip: SCHEMA_REACHABLE ? false : 'schemastery unavailable' }, () => {
+    assert.equal(typeof plugin.Config, 'function',
+      'Config must be exported when a schema library resolves');
+    const defaults = plugin.Config({});
+    assert.equal(defaults.autoInjectOnRustRepo, true);
+    assert.equal(defaults.enforceToolingReminder, true);
+    const overridden = plugin.Config({ autoInjectOnRustRepo: false, enforceToolingReminder: false });
+    assert.equal(overridden.autoInjectOnRustRepo, false);
+    assert.equal(overridden.enforceToolingReminder, false);
+  });
+
+// B1.2 — never skipped. On a machine where schemastery is reachable this MUST
+// get a real schema; mutating loadSchemaLibrary to `return null` fails here.
+test('schema library resolution degrades to no Config without throwing', () => {
+  let schema;
+  assert.doesNotThrow(() => { schema = plugin.loadSchemaLibrary(); });
+  if (SCHEMA_REACHABLE) {
+    assert.ok(schema && typeof schema.object === 'function' && typeof schema.boolean === 'function',
+      'loadSchemaLibrary must resolve the reachable schemastery copy (object + boolean factories)');
+  } else {
+    assert.equal(schema, null, 'unreachable schemastery must degrade to null');
   }
-  const defaults = Config({});
-  assert.equal(defaults.autoInjectOnRustRepo, true);
-  assert.equal(defaults.enforceToolingReminder, true);
-  const overridden = Config({ autoInjectOnRustRepo: false });
-  assert.equal(overridden.autoInjectOnRustRepo, false);
-  assert.equal(overridden.enforceToolingReminder, true);
+
+  // Even with no Config at all, apply must still register the skill.
+  const ctx = makeCtx();
+  assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  assert.equal(ctx.registrations.length, 1);
+  assert.equal(ctx.registrations[0].name, 'rust-engineering-style');
 });
 
 test('skill registration happens whether or not Config is declared', () => {
@@ -159,28 +266,66 @@ test('missing ctx.get (context API) degrades safely', () => {
 
 test('ctx.logger missing does not crash', () => {
   const ctx = makeCtx({ logger: undefined });
-  const originalInfo = console.info;
-  console.info = () => {};
-  try {
+  withConsolePatched(() => {
     assert.doesNotThrow(() => plugin.apply(ctx, {}));
-  } finally {
-    console.info = originalInfo;
-  }
+  });
   assert.equal(ctx.registrations.length, 1);
 });
 
-test('config switches off: no prompt context, but skill still registered', () => {
-  for (const key of ['autoInjectOnRustRepo', 'enforceToolingReminder']) {
+// B4: the two switches must produce three distinguishable outcomes.
+test('two config switches produce three distinct injection outcomes', (t) => {
+  assert.equal(SKILL_HINT.length, 91);
+  // FIX-SPEC D2 gives the literal string below; its stated length of 64 is a
+  // typo (the literal is 63). The lead confirmed 63 / 154 as authoritative.
+  assert.equal(TOOLCHAIN_CLAUSE.length, 63);
+  assert.equal(FULL_HINT.length, 154);
+
+  const crate = makeTempRoot(t);
+  fs.writeFileSync(path.join(crate, 'Cargo.toml'), '[package]\nname = "fixture"\n');
+
+  const cases = [
+    [{}, FULL_HINT, 154],
+    [{ enforceToolingReminder: false }, SKILL_HINT, 91],
+    [{ autoInjectOnRustRepo: false }, '', 0],
+  ];
+
+  for (const [config, expectedText, expectedLength] of cases) {
     const contexts = [];
     const systemPrompt = makeSystemPrompt({ context: (c) => contexts.push(c) });
     const ctx = makeCtx({ services: { systemPrompt } });
-    assert.doesNotThrow(() => plugin.apply(ctx, { [key]: false }));
-    assert.equal(ctx.registrations.length, 1, `${key}: skill should still register`);
-    assert.equal(contexts.length, 0, `${key}: no prompt context expected`);
+    assert.doesNotThrow(() => plugin.apply(ctx, config),
+      `apply threw for config ${JSON.stringify(config)}`);
+    assert.equal(ctx.registrations.length, 1, 'skill must register in every config combination');
+
+    if (config.autoInjectOnRustRepo === false) {
+      assert.equal(contexts.length, 0,
+        'autoInjectOnRustRepo:false must not call systemPrompt.context at all');
+    } else {
+      assert.equal(contexts.length, 1,
+        `expected one context for config ${JSON.stringify(config)}`);
+      const text = contexts[0].text({ session: { header: { cwd: crate } } });
+      assert.equal(text, expectedText);
+      assert.equal(text.length, expectedLength);
+    }
   }
 });
 
-test('invalid config type falls back to defaults (both switches true)', () => {
+// Old name was `config switches off: no prompt context, but skill still
+// registered`; renamed because under the new D1 semantics only
+// autoInjectOnRustRepo switches off injection (enforceToolingReminder:false
+// still injects SKILL_HINT — covered by the B4 matrix above).
+test('autoInjectOnRustRepo=false: no prompt context, but skill still registered', () => {
+  const contexts = [];
+  const systemPrompt = makeSystemPrompt({ context: (c) => contexts.push(c) });
+  const ctx = makeCtx({ services: { systemPrompt } });
+  assert.doesNotThrow(() => plugin.apply(ctx, { autoInjectOnRustRepo: false }));
+  assert.equal(ctx.registrations.length, 1, 'skill should still register');
+  assert.equal(contexts.length, 0, 'no prompt context expected');
+});
+
+test('invalid config type falls back to defaults (both switches true)', (t) => {
+  const crate = makeTempRoot(t);
+  fs.writeFileSync(path.join(crate, 'Cargo.toml'), '[package]\nname = "fixture"\n');
   for (const config of [undefined, null, 'not-an-object', 42]) {
     const contexts = [];
     const systemPrompt = makeSystemPrompt({ context: (c) => contexts.push(c) });
@@ -188,6 +333,8 @@ test('invalid config type falls back to defaults (both switches true)', () => {
     assert.doesNotThrow(() => plugin.apply(ctx, config));
     assert.equal(ctx.registrations.length, 1);
     assert.equal(contexts.length, 1, `config=${String(config)} should use default true`);
+    const text = contexts[0].text({ session: { header: { cwd: crate } } });
+    assert.equal(text, FULL_HINT, `config=${String(config)} must use both default switches`);
   }
 });
 
@@ -199,6 +346,10 @@ test('prompt context uses getContextOrder("PLUGIN_CLIS") and a finite order', (t
   const ctx = makeCtx({ services: { systemPrompt } });
   plugin.apply(ctx, {});
 
+  // B3: assert OUTSIDE the plugin's try/catch. A mock-internal assert used to
+  // be swallowed, letting 'WRONG_ORDER' survive mutation testing.
+  assert.deepEqual(systemPrompt.orderArgs, ['PLUGIN_CLIS']);
+
   assert.equal(contexts.length, 1);
   const context = contexts[0];
   assert.equal(context.name, 'rust-guardrail');
@@ -207,7 +358,7 @@ test('prompt context uses getContextOrder("PLUGIN_CLIS") and a finite order', (t
   assert.equal(context.interpolate, false);
   assert.equal(typeof context.text, 'function');
   const text = context.text({ session: { header: { cwd: crate } } });
-  assert.equal(text, 'Rust skill: load per task; after a batch, pick a verification level.');
+  assert.equal(text, FULL_HINT);
   assert.ok(!text.includes('\n'), 'prompt text must be one line');
 });
 
@@ -229,6 +380,9 @@ test('a throwing systemPrompt.context is caught', () => {
   const ctx = makeCtx({ services: { systemPrompt } });
   assert.doesNotThrow(() => plugin.apply(ctx, {}));
   assert.equal(ctx.registrations.length, 1);
+  assert.ok(ctx.logs.some((entry) => entry[0] === 'warn'
+      && entry.join(' ').includes('System prompt context registration skipped')),
+    'a rejected context() must emit a warning, not be silently swallowed');
 });
 
 test('text callback is silent without a manifest and concise with one', (t) => {
@@ -248,7 +402,8 @@ test('text callback is silent without a manifest and concise with one', (t) => {
 
   fs.writeFileSync(path.join(root, 'Cargo.toml'), '[package]\n');
   const injected = text({ session: { header: { cwd: path.join(root, 'src') } } });
-  assert.equal(injected, 'Rust skill: load per task; after a batch, pick a verification level.');
+  assert.equal(injected, FULL_HINT);
+  assert.equal(injected.length, 154);
 });
 
 test('unreadable SKILL.md logs a warning and skips registration without throwing', () => {
@@ -313,4 +468,264 @@ test('logs do not leak environment variables or credentials', () => {
     console.warn = originalWarn;
     delete process.env.DSH_SENTINEL_SECRET;
   }
+});
+
+// ---- B5: resourceBase ----------------------------------------------------
+
+test('resourceBase is registered and points to a directory containing all skill resources', () => {
+  const ctx = makeCtx();
+  plugin.apply(ctx, {});
+  assert.equal(ctx.registrations.length, 1);
+  const reg = ctx.registrations[0];
+
+  assert.deepEqual(reg.resourceBase, { kind: 'directory', path: SKILL_DIR });
+  assert.ok(fs.existsSync(reg.resourceBase.path), 'resourceBase.path must exist');
+  assert.equal(fs.statSync(reg.resourceBase.path).isDirectory(), true,
+    'resourceBase.kind must agree with the on-disk entry type');
+
+  for (const name of REFERENCE_FILES) {
+    const file = path.join(reg.resourceBase.path, 'references', name);
+    assert.ok(fs.existsSync(file), `missing L3 reference: ${file}`);
+  }
+  for (const name of ASSET_FILES) {
+    const file = path.join(reg.resourceBase.path, 'assets', name);
+    assert.ok(fs.existsSync(file), `missing asset: ${file}`);
+  }
+});
+
+// ---- B6: findCargoManifest cache ----------------------------------------
+
+test('findCargoManifest caches results for the real fs', (t) => {
+  const root = makeTempRoot(t);
+  const manifest = path.join(root, 'Cargo.toml');
+  fs.writeFileSync(manifest, '[package]\nname = "fixture"\n');
+  clearManifestCache();
+
+  let stats = 0;
+  const original = fs.statSync;
+  fs.statSync = function counted(...args) {
+    stats += 1;
+    return original.apply(this, args);
+  };
+  try {
+    assert.equal(plugin.findCargoManifest(root), manifest);
+    assert.equal(plugin.findCargoManifest(root), manifest);
+  } finally {
+    fs.statSync = original;
+  }
+  assert.equal(stats, 1, 'the second call must be served from cache (one stat total)');
+});
+
+test('findCargoManifest.clearCache invalidates the cache', (t) => {
+  const root = makeTempRoot(t);
+  const manifest = path.join(root, 'Cargo.toml');
+  fs.writeFileSync(manifest, '[package]\nname = "fixture"\n');
+  clearManifestCache();
+
+  let stats = 0;
+  const original = fs.statSync;
+  fs.statSync = function counted(...args) {
+    stats += 1;
+    return original.apply(this, args);
+  };
+  try {
+    assert.equal(plugin.findCargoManifest(root), manifest);
+    assert.equal(plugin.findCargoManifest(root), manifest);
+    assert.equal(stats, 1, 'cache is active before clearCache');
+    plugin.findCargoManifest.clearCache();
+    assert.equal(plugin.findCargoManifest(root), manifest);
+  } finally {
+    fs.statSync = original;
+  }
+  assert.equal(stats, 2, 'clearCache must force a fresh stat on the next call');
+});
+
+test('findCargoManifest with injected fs bypasses the cache', (t) => {
+  const root = makeTempRoot(t);
+  const manifest = path.join(root, 'Cargo.toml');
+  fs.writeFileSync(manifest, '[package]\nname = "fixture"\n');
+  clearManifestCache();
+
+  let stats = 0;
+  const fakeFs = {
+    statSync(p) {
+      stats += 1;
+      if (p === manifest) return { isFile: () => true };
+      const err = new Error('missing');
+      err.code = 'ENOENT';
+      throw err;
+    },
+  };
+  assert.equal(plugin.findCargoManifest(root, { fs: fakeFs }), manifest);
+  assert.equal(plugin.findCargoManifest(root, { fs: fakeFs }), manifest);
+  assert.equal(stats, 2, 'opts.fs must never hit the module-level cache');
+});
+
+// ---- B7: frontmatter boundary matrix ------------------------------------
+
+test('frontmatter: UTF-8 BOM is tolerated', () => {
+  assert.equal(
+    plugin.parseFrontmatterDescription('\uFEFF---\ndescription: bom value\n---\nbody'),
+    'bom value');
+});
+
+test('frontmatter: trailing spaces after the opening delimiter are tolerated', () => {
+  assert.equal(
+    plugin.parseFrontmatterDescription('--- \t\ndescription: trailing spaces\n---\nbody'),
+    'trailing spaces');
+});
+
+test('frontmatter: |2 indented block scalar is folded', () => {
+  const markdown = '---\ndescription: |2\n  alpha line\n  beta line\n---\nbody';
+  assert.equal(plugin.parseFrontmatterDescription(markdown), 'alpha line beta line');
+});
+
+test('frontmatter: >- chomped folded block scalar is supported', () => {
+  const markdown = '---\ndescription: >-\n  folded one\n  folded two\n---\nbody';
+  assert.equal(plugin.parseFrontmatterDescription(markdown), 'folded one folded two');
+});
+
+test('frontmatter: CRLF line endings are tolerated', () => {
+  assert.equal(
+    plugin.parseFrontmatterDescription('---\r\ndescription: crlf value\r\n---\r\nbody'),
+    'crlf value');
+});
+
+test('frontmatter: inline value containing a colon is preserved', () => {
+  assert.equal(
+    plugin.parseFrontmatterDescription('---\ndescription: colon: inside value\n---\nbody'),
+    'colon: inside value');
+});
+
+test('frontmatter: missing frontmatter returns null', () => {
+  assert.equal(plugin.parseFrontmatterDescription('no frontmatter here'), null);
+  assert.equal(plugin.parseFrontmatterDescription('name: x\ndescription: orphan\n'), null);
+  assert.equal(plugin.parseFrontmatterDescription(null), null);
+});
+
+test('frontmatter: empty description returns null', () => {
+  assert.equal(plugin.parseFrontmatterDescription('---\ndescription:\n---\nbody'), null);
+  assert.equal(plugin.parseFrontmatterDescription('---\ndescription: ""\n---\nbody'), null);
+  assert.equal(plugin.parseFrontmatterDescription("---\ndescription: ''\n---\nbody"), null);
+});
+
+// ---- B8: repeated apply -------------------------------------------------
+
+test('repeated apply on the same ctx registers twice (host deduplicates)', () => {
+  const ctx = makeCtx();
+  assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  // FIX-SPEC D5: the real Cordis runtime is first-wins on a duplicate runtime
+  // name and warns; it never produces two live entries. The plugin therefore
+  // intentionally has NO idempotence guard, and at this fake-ctx level we
+  // observe two registration calls. Do not add a guard to make this 1.
+  assert.equal(ctx.registrations.length, 2);
+});
+
+// ---- Coverage gaps named in TESTS.md ------------------------------------
+
+test('ctx.get throwing is swallowed and the skill still registers', () => {
+  const ctx = makeCtx({ get: () => { throw new Error('get failed'); } });
+  assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  assert.equal(ctx.registrations.length, 1);
+  assert.equal(ctx.contexts.length, 0);
+});
+
+test('makeLogger: a throwing ctx.logger falls back to console without throwing', () => {
+  const ctx = makeCtx({ logger: () => { throw new Error('logger factory failed'); } });
+  let seen;
+  withConsolePatched((logs) => {
+    assert.doesNotThrow(() => plugin.apply(ctx, {}));
+    seen = logs;
+  });
+  assert.equal(ctx.registrations.length, 1);
+  assert.ok(seen.some(([level]) => level === 'info'),
+    'a throwing ctx.logger must fall through to console.info');
+});
+
+test('makeLogger: a logger missing info/warn falls back to console', () => {
+  const ctx = makeCtx({ logger: () => ({}) });
+  let seen;
+  withConsolePatched((logs) => {
+    assert.doesNotThrow(() => plugin.apply(ctx, {}));
+    seen = logs;
+  });
+  assert.equal(ctx.registrations.length, 1);
+  assert.ok(seen.some(([level]) => level === 'info'),
+    'a logger without info() must fall through to console.info');
+});
+
+test('makeLogger: a throwing console method does not break apply', () => {
+  const ctx = makeCtx({ logger: undefined });
+  withConsolePatched(() => {
+    assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  }, {
+    info: () => { throw new Error('console.info refused'); },
+    warn: () => { throw new Error('console.warn refused'); },
+  });
+  assert.equal(ctx.registrations.length, 1);
+});
+
+test('findCargoManifest visited set prevents a cyclic directory walk', () => {
+  const originalDirname = path.dirname;
+  const root = path.parse(process.cwd()).root;
+  const a = path.join(root, 'cycle-a');
+  const b = path.join(root, 'cycle-b');
+  let stats = 0;
+  const fakeFs = {
+    statSync() {
+      stats += 1;
+      const err = new Error('missing');
+      err.code = 'ENOENT';
+      throw err;
+    },
+  };
+  let useA = false;
+  // Force parent(a) = b and parent(b) = a. Without the `visited` guard the
+  // walk would keep cycling until maxDepth (64) instead of returning after
+  // three stats (start + a + b).
+  path.dirname = () => { useA = !useA; return useA ? a : b; };
+  try {
+    assert.equal(plugin.findCargoManifest(path.join(root, 'cycle-start'), { fs: fakeFs }), null);
+  } finally {
+    path.dirname = originalDirname;
+  }
+  assert.equal(stats, 3, 'visited guard must break the cycle after three stats');
+});
+
+test('findCargoManifest tolerates an existsSync that throws', () => {
+  const root = path.parse(process.cwd()).root;
+  const project = path.join(root, 'proj-with-broken-boundary');
+  const manifest = path.join(project, 'Cargo.toml');
+  const fakeFs = {
+    statSync(p) {
+      if (p === manifest) return { isFile: () => true };
+      const err = new Error('missing');
+      err.code = 'ENOENT';
+      throw err;
+    },
+    existsSync() { throw new Error('boundary marker unreadable'); },
+  };
+  assert.equal(plugin.findCargoManifest(path.join(project, 'src'), { fs: fakeFs }), manifest);
+});
+
+test('a non-finite resolved order makes the plugin skip context registration', (t) => {
+  const crate = makeTempRoot(t);
+  fs.writeFileSync(path.join(crate, 'Cargo.toml'), '[package]\nname = "fixture"\n');
+  const contexts = [];
+  const systemPrompt = makeSystemPrompt({ context: (c) => contexts.push(c) });
+  const ctx = makeCtx({ services: { systemPrompt } });
+
+  // Force the final `!Number.isFinite(order)` guard: with isFinite stubbed to
+  // false, getContextOrder's candidate is rejected and the order fallback is
+  // then rejected too, so context() must never be called.
+  const originalIsFinite = Number.isFinite;
+  Number.isFinite = () => false;
+  try {
+    assert.doesNotThrow(() => plugin.apply(ctx, {}));
+  } finally {
+    Number.isFinite = originalIsFinite;
+  }
+  assert.equal(ctx.registrations.length, 1);
+  assert.equal(contexts.length, 0, 'non-finite order must skip context registration');
 });

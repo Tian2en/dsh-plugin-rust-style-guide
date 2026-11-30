@@ -15,7 +15,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 ## 1. Source Priority
 
 - **MUST · Plugin Extension**: Project manifest, toolchain, `rustfmt.toml`, `clippy.toml`, CI and code patterns override plugin defaults.
-- **MUST · Rust Reference**: Language and safety semantics outrank style. Absent project conventions, precedence: language/safety > rustfmt/Rust Style Guide > Google Rust Style Guide > Rust API Guidelines > plugin extensions; CONTEXT rules are decided by library-vs-application and public-API status.
+- **MUST · Plugin Extension**: Language and safety semantics outrank style (Rust Reference describes semantics, not style precedence). Absent project conventions, this plugin's own precedence is language/safety > rustfmt/Rust Style Guide > Google Rust Style Guide > Rust API Guidelines > plugin extensions — a plugin choice, not a Google requirement; Google itself puts Google above the Rust Style Guide on conflict (only for projects adopting Google style). CONTEXT rules are decided by library-vs-application and public-API status.
 - **SHOULD · Google**: Treat Google style rules as strong defaults for style and API design, subject to their own scope and library/application context; `[chrome]`/`[Fuchsia]`-tagged rules are environment-specific and off by default.
 
 ## 2. Library vs Application
@@ -26,7 +26,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 
 - **SHOULD · Google**: `UpperCamelCase` types, `snake_case` functions/variables/modules, conventional constants; clear domain names.
 - **SHOULD · Google**: Follow project import conventions; else one module per `use`, module-qualified free functions, direct type/trait imports.
-- **AVOID · Google**: Production glob imports; `mod tests`, preludes, generated code and C++ namespace merging are exceptions.
+- **AVOID · Google**: Production glob imports; `mod tests`, preludes and C++ namespace merging are exceptions. **AVOID · Plugin Extension**: generated code may be exempt.
 - **AVOID · Plugin Extension**: Shadowing that hides meaning or conflates lifetimes/states; idiomatic shadowing (type narrowing, normalization, `Option`/`Result` destructuring) is fine.
 
 ## 4. Ownership and Borrowing
@@ -40,7 +40,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 
 - **CONTEXT · Google**: Replace opaque boolean positionals with an enum/options struct; an obvious local `bool` may stay — `process(true, false)` is the problem, not `bool`.
 - **SHOULD · Rust API Guidelines**: Library APIs accept flexible refs (`&str`, `&[T]`, `impl AsRef<Path>`) and may use `impl IntoIterator`; application code prefers slice/`Vec`.
-- **CONTEXT · Rust API Guidelines**: Return `impl Iterator` when it avoids allocation; `Vec` is fine when callers need ownership. Respect SemVer/MSRV; `#[non_exhaustive]` only when needed.
+- **CONTEXT · Google**: Return `impl Iterator` when it avoids allocation; `Vec` is fine when callers need ownership. **CONTEXT · Plugin Extension**: Respect SemVer/MSRV; `#[non_exhaustive]` only when needed (ref. Google).
 - **SHOULD · Google**: Use `new`/`try_new`/`from_foo`/`as_foo`/`to_foo`/`into_foo` and `len()`/`is_empty()` naming.
 
 ## 6. Types and Traits

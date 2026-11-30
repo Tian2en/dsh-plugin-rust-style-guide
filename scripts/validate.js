@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, execSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const SKILL_DIR = 'skills/rust-engineering-style';
@@ -23,8 +23,100 @@ const REFERENCES = [
   'testing-performance-and-dependencies.md',
 ];
 
+// Stream C7: expected test names. EVERY current test is pinned here and each
+// name MUST appear verbatim in the output of this run's `node --test tests/`.
+// A missing name is a hard FAIL.
+//
+// Why this exists: before it, replacing all 39 tests with empty
+// `test('trivial N', () => {})` bodies kept the total/pass-only parser green,
+// so the entire validation chain could be hollowed out while reporting 18 PASS.
+// Pinning every name means a test cannot be deleted, renamed, or emptied
+// without failing this gate.
+//
+// Additions are still allowed (this is a "every pinned name must appear" check,
+// not an exact-total check). When you ADD a test, add its name here too;
+// otherwise the new test is unprotected by this gate.
+const EXPECTED_TEST_NAMES = [
+  // cordis-load.test.js (4)
+  'real Cordis runtime is loadable and exposes Context / Service',
+  'real Cordis: skills is a hard inject — without it the fiber stays PENDING and apply never runs',
+  'real Cordis: plugin loads with a real skills Service; apply runs; systemPrompt absence is non-blocking; description is 468; dispose is clean',
+  'real Cordis: with a real systemPrompt service, context() is called with order 220 and text is empty without Cargo.toml',
+  // detect-cargo.test.js (17)
+  '1. cwd is the crate root',
+  '2. cwd is a nested subdirectory of the crate',
+  '3. cwd is inside a workspace member directory',
+  '4. nested Cargo projects pick the nearest manifest',
+  '5. a non-Rust directory does not return a manifest from the temp tree',
+  '5a. a .git directory stops the upward walk before an ancestor manifest',
+  '5b. a .git file also stops the upward walk before an ancestor manifest',
+  '5c. .git and Cargo.toml in the same level still return that manifest',
+  '5d. stopAtRepoBoundary:false walks past a .git marker',
+  '6. empty, missing, null, undefined, or nonexistent cwd returns null',
+  '7. Windows-style paths (backslashes, forward slashes, UNC root)',
+  '8. stops at the filesystem root without looping',
+  '9. upward walk is capped at 64 directories',
+  '10. maxDepth option is clamped to 64',
+  '11. unreadable current level still finds a readable parent manifest',
+  '12. a directory named Cargo.toml is not treated as a manifest',
+  '13. relative cwd is resolved against process.cwd()',
+  // plugin.test.js (40)
+  'module exports keep the Cordis plugin shape',
+  'normal registration passes a valid SkillRegistration',
+  'SKILL.md file content is passed into registration',
+  'registered description comes from the SKILL.md frontmatter',
+  'skill registration happens whether or not Config is declared',
+  'ctx.skills missing does not crash',
+  'systemPrompt missing still registers the skill',
+  'missing ctx.get (context API) degrades safely',
+  'ctx.logger missing does not crash',
+  'invalid config type falls back to defaults (both switches true)',
+  'prompt context uses getContextOrder("PLUGIN_CLIS") and a finite order',
+  'non-finite or throwing getContextOrder falls back to a finite order',
+  'a throwing systemPrompt.context is caught',
+  'text callback is silent without a manifest and concise with one',
+  'unreadable SKILL.md logs a warning and skips registration without throwing',
+  'logs do not leak environment variables or credentials',
+  'Config schema declares both switches with default true',
+  'schema library resolution degrades to no Config without throwing',
+  'two config switches produce three distinct injection outcomes',
+  'autoInjectOnRustRepo=false: no prompt context, but skill still registered',
+  'resourceBase is registered and points to a directory containing all skill resources',
+  'findCargoManifest caches results for the real fs',
+  'findCargoManifest.clearCache invalidates the cache',
+  'findCargoManifest with injected fs bypasses the cache',
+  'frontmatter: UTF-8 BOM is tolerated',
+  'frontmatter: trailing spaces after the opening delimiter are tolerated',
+  'frontmatter: |2 indented block scalar is folded',
+  'frontmatter: >- chomped folded block scalar is supported',
+  'frontmatter: CRLF line endings are tolerated',
+  'frontmatter: inline value containing a colon is preserved',
+  'frontmatter: missing frontmatter returns null',
+  'frontmatter: empty description returns null',
+  'repeated apply on the same ctx registers twice (host deduplicates)',
+  'ctx.get throwing is swallowed and the skill still registers',
+  'makeLogger: a throwing ctx.logger falls back to console without throwing',
+  'makeLogger: a logger missing info/warn falls back to console',
+  'makeLogger: a throwing console method does not break apply',
+  'findCargoManifest visited set prevents a cyclic directory walk',
+  'findCargoManifest tolerates an existsSync that throws',
+  'a non-finite resolved order makes the plugin skip context registration',
+];
+
 const failures = [];
 const checks = [];
+const warnings = [];
+
+// Stream C6: emit a visible WARN whenever the reporter shows skipped tests.
+// Called on both the success path and the failed-run path, so CI always sees it.
+function noteSkips(text) {
+  const m = String(text).replace(/\u001b\[[0-9;]*m/g, '')
+    .match(/^[ \t]*(?:ℹ|#)[ \t]+skipped[ \t]+(\d+)/m);
+  if (m && Number(m[1]) > 0) {
+    warnings.push('WARN  ' + m[1] + ' real-Cordis integration test(s) skipped — ' +
+      'host-contract regressions are NOT covered by this run');
+  }
+}
 
 function check(name, fn) {
   try {
@@ -123,7 +215,7 @@ check('SKILL.md frontmatter and character budget', () => {
 
   // Plan §4 L2 targets ~1000-1600 target-tokenizer tokens. An earlier
   // measurement was ~1735 tokens (6940 chars); after the usability fixes the
-  // current file measures 7222 chars (~1806 tokens by the same chars/4
+  // current file measures 7532 chars (~1883 tokens by the same chars/4
   // estimate). Per the plan's
   // "accuracy first, record the reason" clause, the hard ceiling is relaxed
   // from the old 4800 chars to 8000 chars. A 4000-char floor prevents a
@@ -276,6 +368,21 @@ check('no incorrect panic/UB or catch_unwind claims', () => {
   return 'no uncorrected forbidden phrases';
 });
 
+// Line numbers in prose rot as the implementation grows. `docs/rule-matrix.md`
+// once cited `dsh/index.js:29-89` / `:14,262-305`; after the file grew from 306
+// to 417 lines every one of those references was wrong, and nothing caught it.
+// Symbol references (`dsh/index.js#findCargoManifest`) cannot drift.
+check('rule matrix cites symbols, not dsh/index.js line numbers', () => {
+  const matrix = read('docs/rule-matrix.md');
+  const bad = /dsh\/index\.js\s*:\s*\d+/g;
+  const hits = [];
+  let m;
+  while ((m = bad.exec(matrix))) hits.push(m[0]);
+  assert(hits.length === 0,
+    'docs/rule-matrix.md: replace line-number reference(s) with symbol reference(s): ' + hits.join(', '));
+  return 'no dsh/index.js line-number references';
+});
+
 check('locale metadata', () => {
   for (const lang of ['en', 'zh']) {
     const file = 'locale/' + lang + '.json';
@@ -333,6 +440,128 @@ check('manifest files whitelist includes tests/docs and no missing paths', () =>
   return files.length + ' entries all resolve';
 });
 
+// Stream C5.1: exports targets must be real and Node-resolvable. Node >=12
+// refuses require.resolve('pkg/package.json') unless ./package.json is
+// explicitly exported; DSH bundle consumers likewise need ./cordis.patch.yml.
+check('exports subpaths present and resolvable', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const exp = pkg.exports;
+  assert(exp && typeof exp === 'object' && !Array.isArray(exp),
+    'package.json: exports must be an object');
+  let concrete = 0;
+  for (const [subpath, target] of Object.entries(exp)) {
+    assert(typeof target === 'string', 'exports["' + subpath + '"] must be a string target');
+    if (subpath.includes('*') || target.includes('*')) continue;
+    assert(fs.existsSync(path.resolve(root, target)),
+      'exports["' + subpath + '"] target does not exist: ' + target);
+    concrete += 1;
+  }
+  // A missing key throws ERR_PACKAGE_PATH_NOT_EXPORTED, so assert both presence
+  // and an actual require.resolve from the repo root (paths:[root] reaches this
+  // package even when it is not installed into its own node_modules).
+  for (const required of ['./package.json', './cordis.patch.yml']) {
+    assert(typeof exp[required] === 'string',
+      'package.json: exports missing "' + required +
+      '" (require.resolve would throw ERR_PACKAGE_PATH_NOT_EXPORTED)');
+    const spec = pkg.name + required.slice(1); // "./x" -> "/x"
+    let resolved;
+    try {
+      resolved = require.resolve(spec, { paths: [root] });
+    } catch (e) {
+      throw new Error('require.resolve(' + spec + ') failed: ' +
+        (e && e.code ? e.code + ' ' : '') + String(e && e.message || e).split('\n')[0]);
+    }
+    assert(path.resolve(resolved) === path.resolve(root, exp[required]),
+      'exports["' + required + '"] resolved to ' + resolved +
+      ', expected ' + path.resolve(root, exp[required]));
+  }
+  return concrete + ' concrete targets, ' + Object.keys(exp).length +
+    ' entries: ' + Object.keys(exp).join(', ');
+});
+
+// Stream C5.2: validate the actual tarball manifest, not just the source tree.
+check('npm pack --dry-run artifact integrity', () => {
+  let raw;
+  try {
+    // execSync uses the shell, which is required on Windows where npm is a
+    // .cmd shim rather than a directly executable file. The command is a
+    // fixed literal, so no user input reaches the shell.
+    raw = execSync('npm pack --dry-run --json', {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
+    });
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    if (/ENOENT|not found|command not found|is not recognized/i.test(msg)) {
+      return 'SKIP:npm is not available';
+    }
+    throw new Error('npm pack --dry-run --json failed: ' + msg);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new Error('npm pack --dry-run --json: invalid JSON: ' + String(e && e.message || e));
+  }
+  // npm 7+ returns [{ files: [{ path, size, mode }], ... }]; also tolerate a
+  // bare array of file entries in case the JSON shape changes.
+  const list = Array.isArray(parsed)
+    ? (parsed[0] && parsed[0].files ? parsed[0].files : parsed)
+    : (parsed && parsed.files ? parsed.files : null);
+  assert(Array.isArray(list), 'npm pack --dry-run --json: unexpected output shape (no file list)');
+  const names = list.map((f) => String((f && (f.path || f.name)) || '').replace(/\\/g, '/'));
+
+  const required = [
+    'package.json', 'LICENSE', 'cordis.patch.yml', 'dsh/index.js', 'icon.svg',
+    'locale/en.json', 'locale/zh.json', SKILL_FILE,
+  ].concat(REFERENCES.map((n) => SKILL_DIR + '/references/' + n))
+   .concat([SKILL_DIR + '/assets/module-template.rs', SKILL_DIR + '/assets/clippy-check.sh']);
+  for (const f of required) assert(names.includes(f), 'pack artifact missing required file: ' + f);
+
+  for (const bad of ['.github/', 'temp/', '.git/', 'scripts/', 'node_modules/']) {
+    assert(!names.some((n) => n === bad || n.startsWith(bad)),
+      'pack artifact must not include ' + bad);
+  }
+  assert(!names.some((n) => n.endsWith('.tgz')), 'pack artifact must not include any .tgz');
+  // Anti-vacuity: a truncated/empty file list must not pass. The shipped bundle
+  // currently has 23 files; 23 leaves no room for a wholesale deletion.
+  assert(names.length >= 23, 'pack artifact: expected at least 23 files, got ' + names.length);
+  return names.length + ' files: all required present, no forbidden entries';
+});
+
+// Stream C5.3: release metadata must exist and agree with the git remote.
+check('publish metadata present', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const repo = pkg.repository;
+  assert(repo && typeof repo.url === 'string' && repo.type === 'git',
+    'package.json: git repository metadata missing');
+  assert(repo.url.includes('github.com/Tian2en/dsh-plugin-rust-style-guide'),
+    'package.json: repository.url must point at the upstream repo, got ' + repo.url);
+  assert(pkg.homepage === 'https://github.com/Tian2en/dsh-plugin-rust-style-guide',
+    'package.json: homepage must be the upstream GitHub URL, got ' + String(pkg.homepage));
+  assert(pkg.bugs && typeof pkg.bugs.url === 'string' && pkg.bugs.url.endsWith('/issues'),
+    'package.json: bugs.url must be the GitHub issues URL');
+  assert(typeof pkg.author === 'string' && pkg.author.trim().length > 0,
+    'package.json: author must be a non-empty string');
+  assert(pkg.engines && typeof pkg.engines.node === 'string' && /^>=?\s*18\b/.test(pkg.engines.node),
+    'package.json: engines.node must be >=18, got ' + String(pkg.engines && pkg.engines.node));
+  // Compare with git origin when available. If there is no remote (e.g. a
+  // source drop), the field-shape assertions above are still enforced.
+  let origin = null;
+  try {
+    origin = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000,
+    }).trim();
+  } catch (_) { /* no origin available: shape-only mode */ }
+  if (origin) {
+    const norm = (s) => String(s).replace(/^git\+/, '').replace(/\.git$/, '')
+      .replace(/^git@github\.com:/, 'https://github.com/');
+    assert(norm(repo.url) === norm(origin),
+      'package.json repository.url (' + norm(repo.url) + ') does not match git origin (' + norm(origin) + ')');
+  }
+  return 'repository/homepage/bugs/author/engines.node present' +
+    (origin ? '; git origin matches' : '; git origin unavailable (shape only)');
+});
+
 check('node --test tests/', () => {
   const testsDir = path.join(root, 'tests');
   if (!fs.existsSync(testsDir) || !fs.statSync(testsDir).isDirectory()) {
@@ -360,6 +589,7 @@ check('node --test tests/', () => {
       output = chunks.join('\n');
     } else {
       const detail = String(e.stdout || '') + '\n' + stderr + '\n' + String(e.message || '');
+      noteSkips(detail);
       throw new Error('tests/: node --test failed (exit ' + e.status + '): ' + detail.trim());
     }
   }
@@ -377,7 +607,22 @@ check('node --test tests/', () => {
   assert(Number(total) === Number(passed) + Number(failed) + Number(skipped),
     'tests/: summary counts do not add up: ' + total + ' != ' +
     passed + '+' + failed + '+' + skipped);
-  assert(Number(total) >= 39, 'tests/: expected at least 39 tests, got ' + total);
+
+  // Stream C6: make the CI skip visible instead of silent (WARN only; see
+  // noteSkips above — also emitted when the test run itself fails).
+  noteSkips(clean);
+  // Stream C7: every expected name must appear in THIS run's output. This is a
+  // subset check (new tests are fine); a wholesale replacement with empty
+  // `test('trivial N')` cases removes all expected names and fails here.
+  // Placed before the pass/fail-count assertions so a missing name is reported
+  // explicitly even when an unrelated test is failing.
+  for (const name of EXPECTED_TEST_NAMES) {
+    assert(clean.includes(name), 'tests/: expected test name missing from this run: "' + name + '"');
+  }
+
+  // Every test name is pinned above, so a deleted test already fails the gate.
+  // This floor is defence in depth against a wholesale rewrite of the suite.
+  assert(Number(total) >= 61, 'tests/: expected at least 61 tests, got ' + total);
   assert(failed === '0', 'tests/: ' + failed + ' test(s) failing');
   assert(Number(passed) > 0, 'tests/: no tests actually ran');
   // Do NOT assert an exact skipped count: Linux CI skips one extra
@@ -388,6 +633,7 @@ check('node --test tests/', () => {
 const passCount = checks.filter((c) => c.startsWith('PASS  ')).length;
 const skipCount = checks.filter((c) => c.startsWith('SKIP  ')).length;
 
+if (warnings.length) console.log(warnings.join('\n') + '\n');
 console.log(checks.join('\n'));
 console.log('\nSummary: ' + passCount + ' PASS, ' + failures.length + ' FAIL, ' + skipCount + ' SKIP');
 

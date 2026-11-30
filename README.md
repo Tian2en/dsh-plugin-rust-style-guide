@@ -8,10 +8,11 @@
 
 ## 目录结构
 
-以仓库真实文件为准（共 25 个文件）：
+以仓库当前内容为准（25 个 Git 跟踪文件 + 新增未跟踪的 `.gitignore`，共 26 个文件）：
 
 ```text
 dsh-plugin-rust-style-guide/
+├── .gitignore
 ├── .github/
 │   └── workflows/
 │       └── validate.yml
@@ -30,7 +31,7 @@ dsh-plugin-rust-style-guide/
 │   └── zh.json
 ├── package.json
 ├── scripts/
-│   └── validate.js                    # 18 项静态检查
+│   └── validate.js                    # 21 项静态检查
 ├── skills/
 │   └── rust-engineering-style/
 │       ├── SKILL.md                   # L1 frontmatter + L2 核心规则/路由
@@ -50,7 +51,7 @@ dsh-plugin-rust-style-guide/
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下三个 `node:test` 文件共 39 条用例：本机（Windows）35 通过、4 跳过（真实 Cordis 用例）、0 失败；其中 `detect-cargo.test.js` 有一条 Windows 路径专属用例，在 Linux CI 上会额外跳过（即 34 过 / 5 跳过，总数仍为 39）。真实 Cordis 用例通过 `@deepseek-ai/cordis` 装载插件（普通 Node 下自动跳过，用 DSH 运行时执行时 4/4 通过，详见下节）。
+`docs/rule-matrix.md` 是维护者审计与回溯用的规则矩阵，**不参与 Skill 加载，不进入模型上下文**。`tests/` 下三个 `node:test` 文件共 61 条用例：本机（Windows）57 通过、4 跳过（真实 Cordis 用例）、0 失败；按仓库既有说明，`detect-cargo.test.js` 有一条 Windows 路径专属用例，在 Linux CI 上会额外跳过（即 56 过 / 5 跳过，总数仍为 61）。真实 Cordis 用例通过 `@deepseek-ai/cordis` 装载插件（普通 Node 下自动跳过，用 DSH 运行时执行时 4/4 通过，详见下节）。
 
 ## 安装
 
@@ -64,7 +65,7 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 本包声明了 `dsh.bundle.patch`（见 [cordis.patch.yml](cordis.patch.yml)），因此也可通过 `plugin_manager install_bundle <绝对目录路径>` 安装。该方法是否可用取决于当前环境与工具权限。
 
-> **`package.json` 的 `dsh.skills` 已在本版本删除**：V2 曾保留该字段，但核查确认当前 DSH 0.2.3-alpha.2 **不消费**它——`dsh-package-manifest` 的 `DshManifest` 类型只声明 `manifestVersion`/`bundle`/`profile`/`client`，且对 `manifest.dsh` 的全部 92 处字段读取无一触及 `skills`。为避免被误当作注册依据，该字段已移除。唯一生效的注册路径是 [dsh/index.js](dsh/index.js) 中的 `ctx.skills.register(...)`；`files` 里的 `skills/rust-engineering-style` 仍随包发布，供该路径读取 `SKILL.md`。
+> **`package.json` 的 `dsh.skills` 已在本版本删除**：V2 曾保留该字段，但核查确认当前 DSH 0.2.3-alpha.2 **不消费**它——`dsh-package-manifest` 的 `DshManifest` 类型只声明 `manifestVersion`/`bundle`/`profile`/`client`，复核未发现任何消费 `manifest.dsh.skills` 的代码路径。旧文称「92 处 `manifest.dsh` 字段读取」：独立复核采用不同正则只得到 37 或 61 处，**无法复现 92，计数口径不同、未定论**，因此此处不再给出具体计数；核心结论（`dsh.skills` 在 0.2.3-alpha.2 中无任何消费点、`DshManifest` 只有四个字段）不变。为避免被误当作注册依据，该字段已移除。唯一生效的注册路径是 [dsh/index.js](dsh/index.js) 中的 `ctx.skills.register(...)`；`files` 里的 `skills/rust-engineering-style` 仍随包发布，供该路径读取 `SKILL.md`。
 
 ## 参考来源与优先级
 
@@ -92,22 +93,24 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 | 层 | 内容与含义 | 加载时机 | 实测字符数 | 粗估 tokens |
 |---|---|---|---|---|
 | **L1** | [SKILL.md](skills/rust-engineering-style/SKILL.md) frontmatter 中的技能名与触发描述（发现/触发元数据） | 常驻 | 531（含 frontmatter 分隔符） | 约 133（粗估） |
-| **L2** | 同一份 [SKILL.md](skills/rust-engineering-style/SKILL.md)：来源优先级、library/application 分类、命名/导入、所有权、签名、Trait、错误、文档、验证原则与路由表 | 触发技能时加载整份文件 | 7222（整文件；其中正文约 6691） | 约 1806（粗估） |
-| **L3** | [references/](skills/rust-engineering-style/references/) 下六份专项参考，各份开头写明「何时加载 / 何时不加载」 | 命中具体场景时按任务加载最相关的 1–2 份 | 3609–6372 / 份（见下表） | 约 902–1593 / 份（粗估） |
-| **L4** | 实际工具执行层（`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`，以及专项工具）；**不是**每次灌入上下文的长规则 | 验证阶段执行；仅在找到 `Cargo.toml` 时注入一句 68 字符提示（`ctx.get('systemPrompt')`） | 提示 68 字符；工具输出不进入上下文预算 | 提示约 17（粗估） |
+| **L2** | 同一份 [SKILL.md](skills/rust-engineering-style/SKILL.md)：来源优先级、library/application 分类、命名/导入、所有权、签名、Trait、错误、文档、验证原则与路由表 | 触发技能时加载整份文件 | 7532（整文件；其中正文 7001） | 约 1883（粗估） |
+| **L3** | [references/](skills/rust-engineering-style/references/) 下六份专项参考，各份开头写明「何时加载 / 何时不加载」 | 命中具体场景时按任务加载最相关的 1–2 份 | 3609–6652 / 份（见下表） | 约 902–1663 / 份（粗估） |
+| **L4** | 实际工具执行层（`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`，以及专项工具）；**不是**每次灌入上下文的长规则 | 验证阶段执行；仅在找到 `Cargo.toml` 且未关闭注入时按配置注入 91 或 154 字符提示（`ctx.get('systemPrompt')`） | 提示 91 或 154 字符（默认 154）；工具输出不进入上下文预算 | 提示约 23 或 39（默认约 39，粗估） |
 
-**关于 L2 预算的说明**：规划建议 L2 约 1000–1600 tokens；当前 [SKILL.md](skills/rust-engineering-style/SKILL.md) 为 7222 字符，约 **1806 tokens（粗估）**，高于 1600 目标。按规划「准确性优先、记录原因」的条款接受并在此记录：原因是核心规则、跨域路由的取舍判据与六份 reference 的路由表需要完整覆盖，避免为了凑预算而删掉决策所需信息。L1 frontmatter 的 531 字符含首尾分隔符，其有效元数据约 527 字符。L4 的注入文本为 `Rust skill: load per task; after a batch, pick a verification level.`（68 字符），**不含任何具体 cargo 命令**。
+**关于 L2 预算的说明**：规划建议 L2 约 1000–1600 tokens；当前 [SKILL.md](skills/rust-engineering-style/SKILL.md) 为 7532 字符，约 **1883 tokens（粗估）**，高于 1600 目标。按规划「准确性优先、记录原因」的条款接受并在此记录：原因是核心规则、跨域路由的取舍判据与六份 reference 的路由表需要完整覆盖，避免为了凑预算而删掉决策所需信息。L1 frontmatter 的 531 字符含首尾分隔符，其有效元数据为 522 字符。L4 的默认注入文本为 `Rust skill: load rust-engineering-style per task; after a batch, pick a verification level. Batch-verify with the project toolchain before reporting done.`（154 字符），**不含任何具体 cargo 命令**；关闭 `enforceToolingReminder` 时只注入前 91 字符，关闭 `autoInjectOnRustRepo` 时完全不注入（见「配置项」）。
 
 ### L3 参考文档逐份预算（全部为粗估）
 
 | Reference | 字符数 | 粗估 tokens | 加载场景（与 SKILL.md §10 一致） |
 |---|---|---|---|
-| [ownership-types-and-api.md](skills/rust-engineering-style/references/ownership-types-and-api.md) | 5307 | 约 1327 | 所有权、借用、生命周期、Clone、newtype、Trait/泛型、`dyn Trait`、derive、公共 API |
-| [errors-and-docs.md](skills/rust-engineering-style/references/errors-and-docs.md) | 4675 | 约 1169 | Result、Option、panic、错误类型、rustdoc |
-| [unsafe-and-ffi.md](skills/rust-engineering-style/references/unsafe-and-ffi.md) | 6372 | 约 1593 | 裸指针、unsafe、transmute、FFI、ABI、布局、unwinding |
+| [ownership-types-and-api.md](skills/rust-engineering-style/references/ownership-types-and-api.md) | 5399 | 约 1350 | 所有权、借用、生命周期、Clone、newtype、Trait/泛型、`dyn Trait`、derive、公共 API |
+| [errors-and-docs.md](skills/rust-engineering-style/references/errors-and-docs.md) | 4937 | 约 1234 | Result、Option、panic、错误类型、rustdoc |
+| [unsafe-and-ffi.md](skills/rust-engineering-style/references/unsafe-and-ffi.md) | 6652 | 约 1663 | 裸指针、unsafe、transmute、FFI、ABI、布局、unwinding |
 | [async-and-concurrency.md](skills/rust-engineering-style/references/async-and-concurrency.md) | 5206 | 约 1302 | async/await、线程、锁、取消、channel、任务 |
 | [macros-and-codegen.md](skills/rust-engineering-style/references/macros-and-codegen.md) | 3609 | 约 902 | `macro_rules!`、过程宏、build.rs、生成代码 |
-| [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) | 5315 | 约 1329 | 测试、集成/属性测试、CI、性能、依赖 |
+| [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) | 5486 | 约 1372 | 测试、集成/属性测试、CI、性能、依赖 |
+
+**技能资源可发现性**：注册项现在带有 `resourceBase: { kind: 'directory', path: <技能目录> }`，宿主的技能资源块会暴露整个技能目录。Agent 因此能按需打开 [references/](skills/rust-engineering-style/references/) 下的 6 份 L3 文档；此前只把 `SKILL.md` 正文交给注册接口，Agent 无法发现这些文件。这是本轮修复的真实缺陷，不改变「每次最多加载最相关的 1–2 份」的按需原则。
 
 ## 触发与路由
 
@@ -126,12 +129,18 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 ## 配置项
 
-[`exports.apply(ctx, config)`](dsh/index.js) 读取两个配置项，**默认均为 `true`**：
+[`exports.apply(ctx, config)`](dsh/index.js) 读取两个**互相独立**的配置项，**默认均为 `true`**：
 
-- `autoInjectOnRustRepo`：允许在「会话工作目录（含祖先目录）存在 `Cargo.toml`」时启用系统提示注入机制；由 `findCargoManifest(cwd)` 有限向上查找，深度上限 64，到文件系统根/UNC 共享根或最近的 `.git` 仓库边界停止（边界层自身仍会检查）。
-- `enforceToolingReminder`：允许注入一句工具链提醒；当前实现只注入上述 68 字符文本，**不再硬编码 `cargo fmt` / `cargo clippy` 等具体命令**。
+- `autoInjectOnRustRepo`（默认 `true`）：控制**是否注入提示行**。设为 `false` 时**完全不注入**任何提示文本；技能仍照常注册。只有「会话工作目录（含祖先目录）存在 `Cargo.toml`」时才尝试注入，检测由 `findCargoManifest(cwd)` 完成：有限向上查找，深度上限 64，到文件系统根/UNC 共享根或最近的 `.git` 仓库边界停止（边界层自身仍会检查）。
+- `enforceToolingReminder`（默认 `true`）：控制**是否已在提示行后追加工具链验证从句**，仅在提示行已被注入时有效。设为 `false` 时只注入 91 字符的 `SKILL_HINT`；若 `autoInjectOnRustRepo` 为 `false`，本项**不产生任何效果**。当前实现**不硬编码** `cargo fmt` / `cargo clippy` 等具体命令。
 
-**两项都为真、且 `systemPrompt` 服务可用时**提醒才会真正出现。`systemPrompt` 通过可选 `ctx.get('systemPrompt')` 获取，`inject` 仅声明 `['skills']`：服务缺失、配置关闭（显式 `false`）、无效类型回退默认值、或找不到 manifest 时，静默跳过注入，技能注册仍照常完成。
+| `autoInjectOnRustRepo` | `enforceToolingReminder` | 注入结果（找到 `Cargo.toml` 且 `systemPrompt` 可用时） |
+|---|---|---|
+| `true` | `true` | 91 + 63 = **154 字符**（提示行 + 工具链从句，默认） |
+| `true` | `false` | **91 字符**（仅提示行） |
+| `false` | 任意 | **不注入**（技能仍注册） |
+
+`systemPrompt` 通过可选 `ctx.get('systemPrompt')` 获取，`inject` 仅声明 `['skills']`：服务缺失、无效类型回退默认值、或找不到 manifest 时，静默跳过注入，技能注册仍照常完成。
 
 插件同时导出 `Config`（用宿主共享的 `@deepseek-ai/schemastery` 定义），宿主据此在校验该行 `config` 时套用默认值（`Config.listConfigs` 对该条目返回 `status: "schema"`）。**注意这不会自动生成 GUI 表单**：插件详情页的配置区是客户端插槽 `plugins.item`，要由插件自带的 client 端渲染，本插件是纯 Host 插件，因此目前**没有可视化开关**；要改这两项，请编辑 profile 中该行的 `config`，或通过宿主的 `configEditor` 服务（`ctx.get('configEditor').edit(entry, fn)`）。`Config` 只在能解析到 schema 库时才导出：正常安装时插件位于 profile 的 `node_modules` 下可直接命中；本地 `link:` 安装则回落到 `DSH_PROFILE_DIR` 或 `~/.dsh/profiles/*/node_modules`。解析不到时不导出 `Config`，插件功能不受影响，只是宿主无法按 schema 校验这两个字段。
 
@@ -139,11 +148,15 @@ dsh plugin add ./dsh-plugin-rust-style-guide
 
 - [package.json](package.json)：`version: 2.0.0`、`engines.dsh: ^0.2.3-alpha.2`；cordis 由宿主提供，插件不声明该 peer 依赖（不设 `peerDependencies` 字段），避免 `link:` 安装时产生误导性警告；目标运行版本为 **DSH 0.2.3-alpha.2**。
 - 实现使用 `ctx.skills.register(...)`、`ctx.get('systemPrompt')` 与 `systemPrompt.context(...)`，未恢复未经验证的旧接口名或事件。
+- 校验脚本能力（[scripts/validate.js](scripts/validate.js)）：共 **21 项**检查。除语法、frontmatter/字符预算（4000–8000 字符）、相对链接数（≥50）、资源存在性等静态检查外，还包括三类新增检查：`exports` 子路径存在且可被 `require.resolve` 解析（含 `./package.json` 与 `./cordis.patch.yml`）；`npm pack --dry-run` **产物完整性**（必需文件齐全、禁止项全无、文件数下限 23）；发布元数据存在（`author` / `repository` / `homepage` / `bugs` / `engines.node`）。此外还有**测试名清单**：把当前每个测试名钉在脚本里，要求本次 `node --test tests/` 的输出中逐一出现，防止测试被换成空测试后校验仍然全绿。
 - 实测方法（本次执行结果）：
-  - `node scripts/validate.js` → **18 项检查全部 PASS，退出码 0**（[scripts/validate.js](scripts/validate.js)）；
-  - `node --test tests/` → **39 条用例：本机（Windows）35 通过、4 跳过（真实 Cordis 用例）、0 失败，退出码 0**（Node v26.13.1；Linux CI 上平台专属用例会额外跳过一条，为 34 过 / 5 跳过，总数仍为 39；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)、[tests/cordis-load.test.js](tests/cordis-load.test.js)）。
-  - 真实 Cordis 装载：以 `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules` 用 DSH 运行时执行 `--test tests/cordis-load.test.js` → **4 通过 / 0 跳过 / 0 失败，退出码 0**，实测 `apply` 被真实调用、缺 `systemPrompt` 不阻塞加载、`dispose` 后 fiber 进入 DISPOSED。
+  - `node scripts/validate.js` → **21 项检查全部 PASS，0 FAIL，0 SKIP，退出码 0**（[scripts/validate.js](scripts/validate.js)）；
+  - `node --test tests/` → **61 条用例：本机（Windows）57 通过、4 跳过（真实 Cordis 用例）、0 失败，退出码 0**（Node v26.13.1；按仓库既有说明，Linux CI 上平台专属用例会额外跳过一条，为 56 过 / 5 跳过，总数仍为 61；[tests/plugin.test.js](tests/plugin.test.js)、[tests/detect-cargo.test.js](tests/detect-cargo.test.js)、[tests/cordis-load.test.js](tests/cordis-load.test.js)）；
+  - `npm pack --dry-run` → **23 个文件**；
+  - 真实 Cordis 装载：以 `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules` 用 DSH Electron 运行时执行 `--test tests/cordis-load.test.js` → **4 通过 / 0 跳过 / 0 失败，退出码 0**，实测 `apply` 被真实调用、缺 `systemPrompt` 不阻塞加载、`dispose` 后 fiber 进入 DISPOSED。
   - 以上为插件仓库内的本地校验；宿主 API 契约针对 0.2.3-alpha.2 的验证记录见维护者审计报告 `temp/v2/AUDIT.md`（仓库外文件，不随包发布）。
+
+**CI 覆盖限制（如实说明）**：CI（[.github/workflows/validate.yml](.github/workflows/validate.yml)，`ubuntu-latest` + 普通 Node 20）只运行 `node scripts/validate.js` 与 `npm pack --dry-run`。其中的 4 条真实 Cordis 集成测试因宿主模块不可得而**结构性跳过**，只以 WARN 提示；因此**宿主契约回归不被 CI 覆盖**。本机使用 DSH Electron 运行时（`ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`）可跑通 4/4，但这不是 CI 的一环，不得写成「CI 已覆盖」。
 
 ## 验证分级与命令示例
 
@@ -184,7 +197,7 @@ Google 原文中带 `[chrome]` / `[Fuchsia]` 标签的规则是特定代码库�
 
 ## 基准说明
 
-效果数据与实验方法见 [BENCHMARK.md](BENCHMARK.md)。其中的数值来自 **v1 单次对照实验、样本量 1**，只是一次观察，**不可推广**为「加载技能必然更好/更省 token」的结论；V2 尚未运行新的对照实验。代码行数差异（如 +78%）是**描述性统计，不是质量收益**，cache-read tokens 也不等于模型新生成内容。本文所有 token 数字同为 chars÷4 粗估，非目标 Tokenizer 实测。插件不承诺「省 token」；若要评估，请按 [BENCHMARK.md](BENCHMARK.md) §3 的同源同参、多次重复、分项评分方法自行实测。
+效果数据与实验方法见 [BENCHMARK.md](BENCHMARK.md)。其中的实验结果来自 **v1 单次对照实验、样本量 1**，只是一次观察，**不可推广**为「加载技能必然更好/更省 token」的结论；V2 尚未运行新的对照实验。静态注入分项已按当前仓库文件重新测量并用 chars÷4 重算（旧文分项相加错误已纠正），但**不是新实验数据**。代码行数差异（如 +78%）是**描述性统计，不是质量收益**，cache-read tokens 也不等于模型新生成内容。本文所有 token 数字同为 chars÷4 粗估，非目标 Tokenizer 实测。插件不承诺「省 token」；若要评估，请按 [BENCHMARK.md](BENCHMARK.md) §3 的同源同参、多次重复、分项评分方法自行实测。
 
 ## 平台兼容性
 
