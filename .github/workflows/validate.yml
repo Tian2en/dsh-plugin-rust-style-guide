@@ -20,9 +20,10 @@ jobs:
           node-version: '20'
 
       # scripts/validate.js runs the Node test suite itself via
-      # execFileSync(process.execPath, ['--test', 'tests'], ...), so there is no
-      # separate test step here. Node 20 supports `node --test <dir>`; a runner
-      # that does not is below the engines.node floor and fails the check.
+      # execFileSync(process.execPath, ['--test', ...testFiles], ...), so there is
+      # no separate test step here. It passes the test files explicitly because
+      # `node --test <dir>` is accepted by some Node versions and rejected by
+      # others (Node 24 tries to require the directory as a module).
       - name: Validate source, manifest and resources
         run: node scripts/validate.js
 
@@ -53,4 +54,6 @@ jobs:
         env:
           # Turns an unresolvable cordis into a failure rather than a skip.
           DSH_REQUIRE_REAL_CORDIS: '1'
-        run: node --test tests
+        # List the files: `node --test <dir>` is accepted by some Node versions
+        # and rejected by others (Node 24 requires the directory as a module).
+        run: node --test tests/plugin.test.js tests/detect-cargo.test.js tests/cordis-load.test.js

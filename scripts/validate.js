@@ -581,8 +581,17 @@ check('node --test tests/', () => {
     return 'SKIP:tests/ directory not found';
   }
   let output;
+  // Pass the test files explicitly instead of the directory: `node --test
+  // <dir>` is accepted by some Node versions and rejected by others (Node 24
+  // tries to require the directory as a module), so the explicit list keeps
+  // this gate identical from Node 18 through 26.
+  const testFiles = fs.readdirSync(testsDir)
+    .filter((f) => /\.test\.js$/.test(f))
+    .sort()
+    .map((f) => path.join('tests', f));
+  assert(testFiles.length > 0, 'tests/: no *.test.js files found');
   try {
-    output = execFileSync(process.execPath, ['--test', 'tests'], {
+    output = execFileSync(process.execPath, ['--test', ...testFiles], {
       cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
     });
   } catch (e) {
