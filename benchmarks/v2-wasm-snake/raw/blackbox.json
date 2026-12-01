@@ -1,0 +1,123 @@
+{
+  "checkedAt": "2026-12-01T04:17:03.430Z",
+  "modules": [
+    {
+      "file": "exp/rust-snake.html",
+      "wasmBytes": 23027,
+      "imports": [],
+      "exports": [
+        "fb_height",
+        "fb_len",
+        "fb_ptr",
+        "fb_width",
+        "game_food_x",
+        "game_food_y",
+        "game_head_x",
+        "game_head_y",
+        "game_init",
+        "game_key",
+        "game_length",
+        "game_phase",
+        "game_render",
+        "game_reset",
+        "game_score",
+        "game_set_direction",
+        "game_tick",
+        "game_tick_interval_ms",
+        "game_top_score"
+      ],
+      "memoryPages": 28,
+      "framebufferBytes": 626688,
+      "firstFrame": "c74363d720651c9d",
+      "distinctFrames": 13,
+      "palette": {
+        "colors": 12,
+        "top": [
+          {
+            "rgb": [
+              5,
+              7,
+              10
+            ],
+            "pixels": 126424
+          },
+          {
+            "rgb": [
+              9,
+              11,
+              16
+            ],
+            "pixels": 17149
+          },
+          {
+            "rgb": [
+              0,
+              0,
+              0
+            ],
+            "pixels": 9060
+          }
+        ]
+      }
+    },
+    {
+      "file": "ctl/snake.html",
+      "wasmBytes": 27352,
+      "imports": [],
+      "exports": [
+        "abi_version",
+        "best",
+        "fb_bytes_per_pixel",
+        "fb_height",
+        "fb_ptr",
+        "fb_width",
+        "food_x",
+        "food_y",
+        "head_x",
+        "head_y",
+        "key",
+        "new_game",
+        "score",
+        "set_dir",
+        "snake_len",
+        "status",
+        "step_ms",
+        "steps",
+        "tick"
+      ],
+      "memoryPages": 21,
+      "framebufferBytes": 307200,
+      "firstFrame": "ae163961a93d2926",
+      "distinctFrames": 11,
+      "palette": {
+        "colors": 18,
+        "top": [
+          {
+            "rgb": [
+              24,
+              28,
+              42
+            ],
+            "pixels": 22832
+          },
+          {
+            "rgb": [
+              6,
+              7,
+              11
+            ],
+            "pixels": 22219
+          },
+          {
+            "rgb": [
+              7,
+              8,
+              12
+            ],
+            "pixels": 22204
+          }
+        ]
+      }
+    }
+  ]
+}

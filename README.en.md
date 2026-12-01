@@ -8,7 +8,7 @@ A **V2 progressive-disclosure Rust engineering style guide plugin** for [DeepSee
 
 ## Directory structure
 
-Based on the current repository contents (27 files):
+Based on the current repository contents (41 files):
 
 ```text
 dsh-plugin-rust-style-guide/
@@ -18,6 +18,27 @@ dsh-plugin-rust-style-guide/
 │   └── workflows/
 │       └── validate.yml
 ├── BENCHMARK.md
+├── benchmarks/                         # experiment records (not published to npm)
+│   └── v2-wasm-snake/                  # V2 experiment #1: playable artifacts + screenshots + raw metrics + independent checks
+│       ├── REPORT.md
+│       ├── PROMPT.md                   # the verbatim task both groups received
+│       ├── ctl/
+│       │   └── snake.html              # control artifact; double-click to play
+│       ├── exp/
+│       │   └── rust-snake.html         # treatment artifact; double-click to play
+│       ├── raw/
+│       │   ├── blackbox.json
+│       │   ├── metrics.json
+│       │   └── play.json
+│       ├── shots/
+│       │   ├── ctl-play.png
+│       │   ├── ctl-start.png
+│       │   ├── exp-play.png
+│       │   └── exp-start.png
+│       └── verify/
+│           ├── blackbox.js
+│           ├── cdp-play.js
+│           └── play.js
 ├── LICENSE
 ├── README.md
 ├── README.en.md
@@ -206,7 +227,7 @@ Google rules tagged `[chrome]` / `[Fuchsia]` are environment-specific to those c
 
 ## Benchmark notes
 
-Results and methodology are in [BENCHMARK.md](BENCHMARK.md). Its experimental results come from a **single v1 controlled experiment with sample size 1** — one observation that **cannot be generalised** into "the skill always improves code or always saves tokens". No new controlled experiment has been run for V2. The static-injection breakdown has been re-measured from the current repository files and recomputed with chars÷4 (correcting an old sum error), but it is **not new experimental data**. Code-size differences (e.g. +78%) are **descriptive statistics, not quality gains**, and cache-read tokens are not newly generated model content. All token figures here are likewise chars÷4 rough estimates, not target-Tokenizer measurements. The plugin makes no "token saving" promise; to evaluate it, follow the same-model/same-parameters, repeated-run, scored-by-dimension methodology in [BENCHMARK.md](BENCHMARK.md) §3.
+Results and methodology are in [BENCHMARK.md](BENCHMARK.md). Its experimental results come from a **single v1 controlled experiment with sample size 1** — one observation that **cannot be generalised** into "the skill always improves code or always saves tokens". One V2 controlled experiment has now been run (2026-12-01, **still sample size 1**; see [BENCHMARK.md](BENCHMARK.md) §7 and [benchmarks/v2-wasm-snake/REPORT.md](benchmarks/v2-wasm-snake/REPORT.md)), and a single run is **still not generalisable**. The static-injection breakdown has been re-measured from the current repository files and recomputed with chars÷4 (correcting an old sum error), but it is **not new experimental data**. Code-size differences (e.g. +78%) are **descriptive statistics, not quality gains**, and cache-read tokens are not newly generated model content. All token figures here are likewise chars÷4 rough estimates, not target-Tokenizer measurements. The plugin makes no "token saving" promise; to evaluate it, follow the same-model/same-parameters, repeated-run, scored-by-dimension methodology in [BENCHMARK.md](BENCHMARK.md) §3.
 
 ## Platform compatibility
 

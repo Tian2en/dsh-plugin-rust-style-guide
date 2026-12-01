@@ -1,0 +1,71 @@
+{
+  "measuredAt": "2026-12-01T04:17:16.237Z",
+  "note": "Token figures come from each child session log data.usage (inputTokens/outputTokens/cacheReadTokens summed over steps). total = input + output + cacheRead. Static injection is a chars/4 rough estimate, not a tokenizer measurement.",
+  "sessions": {
+    "exp": {
+      "sessionId": "34486d35-daa8-4664-bf31-1b490109df1d",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 66,
+      "toolCalls": {
+        "skill": 1,
+        "read": 5,
+        "team_task_get": 2,
+        "team_task_update": 2,
+        "pwsh": 27,
+        "write": 10,
+        "edit": 20,
+        "read_image": 2,
+        "grep": 1,
+        "present": 1
+      },
+      "toolTotal": 71,
+      "inputTokens": 120772,
+      "outputTokens": 85038,
+      "cacheReadTokens": 5017728,
+      "totalTokens": 5223538,
+      "wallSeconds": 2009.3,
+      "skillCalls": 1,
+      "skillNames": [
+        "rust-engineering-style"
+      ]
+    },
+    "ctl": {
+      "sessionId": "ac9da2a8-3b52-4f41-b325-ab65201edd49",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 51,
+      "toolCalls": {
+        "team_task_get": 2,
+        "read": 1,
+        "team_task_update": 2,
+        "pwsh": 20,
+        "write": 12,
+        "edit": 9,
+        "read_image": 6
+      },
+      "toolTotal": 52,
+      "inputTokens": 95142,
+      "outputTokens": 61683,
+      "cacheReadTokens": 2760704,
+      "totalTokens": 2917529,
+      "wallSeconds": 1266,
+      "skillCalls": 0,
+      "skillNames": []
+    }
+  },
+  "staticInjection": {
+    "skillBodyChars": 7398,
+    "referenceLoaded": "references/unsafe-and-ffi.md",
+    "referenceChars": 6652,
+    "totalChars": 14050,
+    "totalTokensRough": 3513,
+    "method": "chars/4"
+  },
+  "comparison": {
+    "wallSecondsDeltaPct": 58.7,
+    "totalTokensDeltaPct": 79,
+    "outputTokensDeltaPct": 37.9,
+    "toolCallsDeltaPct": 36.5,
+    "stepsDeltaPct": 29.4,
+    "staticInjectionShareOfTokenDeltaPct": 0.15
+  }
+}

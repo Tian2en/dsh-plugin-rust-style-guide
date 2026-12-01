@@ -8,7 +8,7 @@
 
 ## 目录结构
 
-以仓库当前内容为准（27 个文件）：
+以仓库当前内容为准（41 个文件）：
 
 ```text
 dsh-plugin-rust-style-guide/
@@ -18,6 +18,27 @@ dsh-plugin-rust-style-guide/
 │   └── workflows/
 │       └── validate.yml
 ├── BENCHMARK.md
+├── benchmarks/                         # 实验记录（不随 npm 包发布）
+│   └── v2-wasm-snake/                  # V2 实验 #1：可玩产物 + 截图 + 原始指标 + 独立验证脚本
+│       ├── REPORT.md
+│       ├── PROMPT.md                   # 两组逐字相同的题目
+│       ├── ctl/
+│       │   └── snake.html              # 对照组产物，双击即玩
+│       ├── exp/
+│       │   └── rust-snake.html         # 实验组产物，双击即玩
+│       ├── raw/
+│       │   ├── blackbox.json
+│       │   ├── metrics.json
+│       │   └── play.json
+│       ├── shots/
+│       │   ├── ctl-play.png
+│       │   ├── ctl-start.png
+│       │   ├── exp-play.png
+│       │   └── exp-start.png
+│       └── verify/
+│           ├── blackbox.js
+│           ├── cdp-play.js
+│           └── play.js
 ├── LICENSE
 ├── README.md
 ├── README.en.md
@@ -206,7 +227,7 @@ Google 原文中带 `[chrome]` / `[Fuchsia]` 标签的规则是特定代码库�
 
 ## 基准说明
 
-效果数据与实验方法见 [BENCHMARK.md](BENCHMARK.md)。其中的实验结果来自 **v1 单次对照实验、样本量 1**，只是一次观察，**不可推广**为「加载技能必然更好/更省 token」的结论；V2 尚未运行新的对照实验。静态注入分项已按当前仓库文件重新测量并用 chars÷4 重算（旧文分项相加错误已纠正），但**不是新实验数据**。代码行数差异（如 +78%）是**描述性统计，不是质量收益**，cache-read tokens 也不等于模型新生成内容。本文所有 token 数字同为 chars÷4 粗估，非目标 Tokenizer 实测。插件不承诺「省 token」；若要评估，请按 [BENCHMARK.md](BENCHMARK.md) §3 的同源同参、多次重复、分项评分方法自行实测。
+效果数据与实验方法见 [BENCHMARK.md](BENCHMARK.md)。其中的实验结果来自 **v1 单次对照实验、样本量 1**，只是一次观察，**不可推广**为「加载技能必然更好/更省 token」的结论；V2 迄今运行了 1 次对照实验（2026-12-01，**样本量仍为 1**，记录见 [BENCHMARK.md](BENCHMARK.md) §7 与 [benchmarks/v2-wasm-snake/REPORT.md](benchmarks/v2-wasm-snake/REPORT.md)），单次样本**仍不可推广**。静态注入分项已按当前仓库文件重新测量并用 chars÷4 重算（旧文分项相加错误已纠正），但**不是新实验数据**。代码行数差异（如 +78%）是**描述性统计，不是质量收益**，cache-read tokens 也不等于模型新生成内容。本文所有 token 数字同为 chars÷4 粗估，非目标 Tokenizer 实测。插件不承诺「省 token」；若要评估，请按 [BENCHMARK.md](BENCHMARK.md) §3 的同源同参、多次重复、分项评分方法自行实测。
 
 ## 平台兼容性
 

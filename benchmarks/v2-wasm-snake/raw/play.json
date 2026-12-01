@@ -1,0 +1,110 @@
+{
+  "checkedAt": "2026-12-01T04:17:03.119Z",
+  "playability": "PASS",
+  "results": {
+    "exp": {
+      "file": "exp/rust-snake.html",
+      "wasmBytes": 23027,
+      "start": {
+        "score": 0,
+        "len": 3,
+        "head": [
+          12,
+          12
+        ],
+        "stepMs": 150
+      },
+      "eaten": 7,
+      "score": 7,
+      "ticksPlayed": 106,
+      "endPhase": 1,
+      "restarted": {
+        "phase": 0,
+        "score": 0,
+        "len": 3
+      },
+      "topScore": 7,
+      "eatTrace": [
+        {
+          "tick": 12,
+          "score": 1,
+          "len": 4,
+          "stepMs": 145
+        },
+        {
+          "tick": 31,
+          "score": 2,
+          "len": 5,
+          "stepMs": 140
+        },
+        {
+          "tick": 53,
+          "score": 3,
+          "len": 6,
+          "stepMs": 135
+        },
+        {
+          "tick": 68,
+          "score": 4,
+          "len": 7,
+          "stepMs": 130
+        },
+        {
+          "tick": 78,
+          "score": 5,
+          "len": 8,
+          "stepMs": 125
+        },
+        {
+          "tick": 95,
+          "score": 6,
+          "len": 9,
+          "stepMs": 120
+        },
+        {
+          "tick": 103,
+          "score": 7,
+          "len": 10,
+          "stepMs": 115
+        }
+      ]
+    },
+    "ctl": {
+      "file": "ctl/snake.html",
+      "wasmBytes": 27352,
+      "start": {
+        "score": 0,
+        "len": 3,
+        "head": [
+          10,
+          7
+        ],
+        "stepMs": 130
+      },
+      "eaten": 2,
+      "score": 20,
+      "ticksPlayed": 26,
+      "endPhase": 1,
+      "restarted": {
+        "phase": 0,
+        "score": 0,
+        "len": 3
+      },
+      "topScore": 20,
+      "eatTrace": [
+        {
+          "tick": 5,
+          "score": 10,
+          "len": 4,
+          "stepMs": 127
+        },
+        {
+          "tick": 23,
+          "score": 20,
+          "len": 5,
+          "stepMs": 124
+        }
+      ]
+    }
+  }
+}
