@@ -66,14 +66,14 @@ fn schedule(u: UserId, d: Millis) -> (UserId, Millis) { (u, d) }
 
 ## Naming and compatibility
 
-- **SHOULD · Google**: Use `new`/`try_new` and `from_foo` for constructors. **SHOULD · Rust API Guidelines**: Use `as_`/`to_`/`into_` with the `self` convention (`&self` → `as_`, expensive → `to_`, consuming → `into_`).
+- **SHOULD · Google**: Use `new`/`try_new` and `from_foo` for constructors. **SHOULD · Rust API Guidelines**: Use `as_`/`to_`/`into_` by convention — `as_` for cheap borrowed-to-borrowed views, `to_` for borrowed-to-owned conversions (often allocating, still `&self`), `into_` for owned-to-owned conversions.
 - **SHOULD · Google**: Pair `len()` with `is_empty()`.
 - **CONTEXT · Google**: Mark public enums and public-field structs `#[non_exhaustive]` only when they may grow across boundaries; stable ontologies and two-state enums need not be.
 - **CONTEXT · Plugin Extension**: Treat public signatures, visibility, trait impls, and fields as SemVer surface; check MSRV before new syntax or APIs.
 
 ## Types and traits
 
-- **CONTEXT · Google**: Derive traits by semantics, not a checklist: `Debug`, `Clone` (cheap/logical), `Copy` (bitwise-cheap only), `Default` (meaningful default). Do not add `Eq` to float types; `f32`/`f64` are only `PartialEq` because NaN breaks reflexivity.
+- **CONTEXT · Google**: Derive traits by semantics, not a checklist: `Debug`, `Clone` (cheap/logical), `Copy` (bitwise-cheap only), `Default` (meaningful default). Do not add `Eq`/`Ord`/`Hash` to float types: `f32`/`f64` implement `PartialEq`/`PartialOrd`, but NaN breaks reflexivity and total order.
 - **SHOULD · Google**: Use std traits (`FromStr`, `From`/`Into`, `Iterator`) over custom equivalents; define a trait only for generic bounds, `impl Trait`/`dyn Trait`, or a genuine extension, otherwise use an inherent impl.
 - **CONTEXT · Google**: Choose generics for static dispatch/inlining and `dyn Trait` for heterogeneous values or object-safety/code-size needs; neither is always better.
 - **SHOULD · Google · Rust API Guidelines**: Implement `From`/`TryFrom` for infallible/fallible conversions; `Into`/`TryInto` come from blanket impls and should not be implemented directly; pair a key `From` impl with `from_foo`/`new`.

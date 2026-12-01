@@ -8,10 +8,11 @@ A **V2 progressive-disclosure Rust engineering style guide plugin** for [DeepSee
 
 ## Directory structure
 
-Based on the current repository contents (25 Git-tracked files plus the newly added, untracked `.gitignore`, 26 files in total):
+Based on the current repository contents (27 files):
 
 ```text
 dsh-plugin-rust-style-guide/
+├── .gitattributes                      # normalizes LF line endings
 ├── .gitignore
 ├── .github/
 │   └── workflows/
@@ -31,7 +32,7 @@ dsh-plugin-rust-style-guide/
 │   └── zh.json
 ├── package.json
 ├── scripts/
-│   └── validate.js                    # 21 static checks
+│   └── validate.js                    # 22 checks (21 static + 1 test gate)
 ├── skills/
 │   └── rust-engineering-style/
 │       ├── SKILL.md                   # L1 frontmatter + L2 core rules/routing
@@ -51,7 +52,7 @@ dsh-plugin-rust-style-guide/
     └── plugin.test.js
 ```
 
-`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The three `node:test` files under `tests/` contain 61 test cases in total: on this machine (Windows) 57 pass, 4 skip (the "real Cordis" cases), 0 fail; as recorded in the repository, `detect-cargo.test.js` has one Windows-only path case that is additionally skipped on Linux CI (56 passed / 5 skipped there, still 61 total). The real-Cordis cases load the plugin through `@deepseek-ai/cordis` (they skip automatically under plain Node and pass 4/4 under the DSH runtime; see below).
+`docs/rule-matrix.md` is a maintainer audit and traceability matrix; it is **not part of Skill loading and never enters model context**. The three `node:test` files under `tests/` hold 63 cases: on this machine (Windows, schemastery resolvable from the profile) 59 pass, 4 skip (the "real Cordis" cases), 0 fail. The skip count depends on the environment (57 pass / 6 skip in the main CI job, 62 pass / 1 skip in the `host-contract` job); see below. The real-Cordis cases load the plugin through `@deepseek-ai/cordis`: they skip under plain Node and all pass under the DSH runtime or in CI's `host-contract` job.
 
 ## Installation
 
@@ -78,7 +79,7 @@ When rules conflict, resolve in this order (lower number wins):
 5. **Rust API Guidelines**: mainly for public library API review, not mechanically applied to every internal function.
 6. **Plugin-specific engineering rules**: e.g. verification levels, dependency control, task cancellation, and contextual advice on shadowing/bool parameters; always marked as Plugin Extension, never disguised as Google rules.
 
-Strength labels are **MUST / SHOULD / CONTEXT / AVOID**; use `NEVER` sparingly. L2/L3 text only uses inline tags for source and strength (e.g. `SHOULD · Google`, `AVOID · Plugin Extension`). Full metadata lives in [docs/rule-matrix.md](docs/rule-matrix.md) for maintainer audit only and is not loaded into the Skill.
+Strength labels are **MUST / SHOULD / CONTEXT / AVOID**; use `NEVER` sparingly. L2/L3 text only uses inline tags for source and strength (e.g. `SHOULD · Google`, `AVOID · Plugin Extension`). Metadata for **high-value rules** (risky, binding, or drift-prone clauses) lives in [docs/rule-matrix.md](docs/rule-matrix.md); that matrix covers about 20 rules and is **not a complete index of every clause**, for maintainer audit only and not loaded into the Skill.
 
 ## Four layers of progressive disclosure (L1–L4)
 
@@ -92,23 +93,23 @@ Strength labels are **MUST / SHOULD / CONTEXT / AVOID**; use `NEVER` sparingly. 
 
 | Layer | Content and meaning | Loaded when | Measured chars | Rough tokens |
 |---|---|---|---|---|
-| **L1** | Skill name and trigger description in the frontmatter of [SKILL.md](skills/rust-engineering-style/SKILL.md) (discovery/trigger metadata) | Always resident | 531 (including frontmatter delimiters) | ~133 (rough) |
-| **L2** | The same [SKILL.md](skills/rust-engineering-style/SKILL.md): source priority, library/application split, naming/imports, ownership, signatures, traits, errors, docs, verification principles and routing table | On skill trigger, the whole file | 7532 (whole file; body 7001) | ~1883 (rough) |
+| **L1** | The trigger description (`description`) and header in the frontmatter of [SKILL.md](skills/rust-engineering-style/SKILL.md); **the registered name is a code constant**, so editing the frontmatter `name:` does not rename the skill | Always resident | 531 (including frontmatter delimiters) | ~133 (rough) |
+| **L2** | The same [SKILL.md](skills/rust-engineering-style/SKILL.md): source priority, library/application split, naming/imports, ownership, signatures, traits, errors, docs, verification principles and routing table | On skill trigger, the whole file | 7931 (whole file; body 7400) | ~1983 (rough) |
 | **L3** | Six specialized documents under [references/](skills/rust-engineering-style/references/), each starting with "when to load / when not to load" | On a matching scenario, load the most relevant 1–2 | 3609–6652 per file (see below) | ~902–1663 per file (rough) |
-| **L4** | Actual tool-execution layer (`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`, plus specialized tools); **not** a long rule injected every time | During verification; a 91- or 154-character hint is injected per configuration only when a `Cargo.toml` is found and injection is enabled (`ctx.get('systemPrompt')`) | Hint 91 or 154 chars (154 by default); tool output is outside the context budget | hint ~23 or ~39 (~39 by default, rough) |
+| **L4** | Actual tool-execution layer (`rustfmt` / `clippy` / `cargo check` / `cargo test` / `cargo doc`, plus specialized tools); **not** a long rule injected every time | During verification; a 91- or 154-character hint is injected per configuration only when a `Cargo.toml` is found and injection is enabled (`ctx.get('systemPrompt')`) | Hint 91 or 154 chars (154 by default); tool output is outside the skill's static text budget but still counts toward real context and request cost | hint ~23 or ~39 (~39 by default, rough) |
 
-**On the L2 budget**: the plan suggests ~1000–1600 tokens for L2; the current [SKILL.md](skills/rust-engineering-style/SKILL.md) is 7532 characters, about **1883 tokens (rough)**, above the 1600 target. Per the plan's "accuracy first, record the reason" clause, this is accepted and recorded here: the core rules, the cross-domain routing tie-break and the routing table for all six L3 references must remain complete, so budget was not prioritised over decision-critical information. The 531 characters of L1 frontmatter include the delimiters; the effective metadata is 522 characters. The default L4 injected text is `Rust skill: load rust-engineering-style per task; after a batch, pick a verification level. Batch-verify with the project toolchain before reporting done.` (154 characters) and **contains no specific cargo command**; with `enforceToolingReminder` off only the first 91 characters are injected, and with `autoInjectOnRustRepo` off nothing is injected (see Configuration).
+**On the L2 budget**: the plan suggests ~1000–1600 tokens for L2; the current [SKILL.md](skills/rust-engineering-style/SKILL.md) is 7931 characters, about **1983 tokens (rough)**, above the 1600 target. Per the plan's "accuracy first, record the reason" clause, this is accepted and recorded here: the core rules, the cross-domain routing tie-break and the routing table for all six L3 references must remain complete, so budget was not prioritised over decision-critical information. The 531 characters of L1 frontmatter include the delimiters; the effective metadata is 522 characters. The registered description comes from that frontmatter; if it cannot be parsed the plugin falls back to a fixed string in code (no error, but edits to SKILL.md then no longer reach the trigger description). The default L4 injected text is `Rust skill: load rust-engineering-style per task; after a batch, pick a verification level. Batch-verify with the project toolchain before reporting done.` (154 characters) and **contains no specific cargo command**; with `enforceToolingReminder` off only the first 91 characters are injected, and with `autoInjectOnRustRepo` off nothing is injected (see Configuration).
 
 ### L3 reference budgets (all rough estimates)
 
 | Reference | Chars | Rough tokens | Load scenario (matches SKILL.md §10) |
 |---|---|---|---|
-| [ownership-types-and-api.md](skills/rust-engineering-style/references/ownership-types-and-api.md) | 5399 | ~1350 | Ownership, borrowing, lifetimes, Clone, newtype, traits/generics, `dyn Trait`, derive, public API |
+| [ownership-types-and-api.md](skills/rust-engineering-style/references/ownership-types-and-api.md) | 5528 | ~1382 | Ownership, borrowing, lifetimes, Clone, newtype, traits/generics, `dyn Trait`, derive, public API |
 | [errors-and-docs.md](skills/rust-engineering-style/references/errors-and-docs.md) | 4937 | ~1234 | Result, Option, panic, error types, rustdoc |
 | [unsafe-and-ffi.md](skills/rust-engineering-style/references/unsafe-and-ffi.md) | 6652 | ~1663 | Raw pointers, unsafe, transmute, FFI, ABI, layout, unwinding |
-| [async-and-concurrency.md](skills/rust-engineering-style/references/async-and-concurrency.md) | 5206 | ~1302 | async/await, threads, locks, cancellation, channels, tasks |
+| [async-and-concurrency.md](skills/rust-engineering-style/references/async-and-concurrency.md) | 5350 | ~1338 | async/await, threads, locks, cancellation, channels, tasks |
 | [macros-and-codegen.md](skills/rust-engineering-style/references/macros-and-codegen.md) | 3609 | ~902 | `macro_rules!`, proc macros, build.rs, generated code |
-| [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) | 5486 | ~1372 | Tests, integration/property tests, CI, performance, dependencies |
+| [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) | 5802 | ~1451 | Tests, integration/property tests, CI, performance, dependencies |
 
 **Skill resource discoverability**: the registration entry now carries `resourceBase: { kind: 'directory', path: <skill directory> }`, so the host's skill resource block exposes the whole skill directory. The Agent can therefore open the six L3 documents under [references/](skills/rust-engineering-style/references/) on demand; previously it received only the `SKILL.md` body at registration time and could not discover those files. This is a real defect fixed in this round and does not change the "load at most the 1–2 most relevant references" rule.
 
@@ -148,25 +149,33 @@ The plugin also exports `Config` (defined with the host-shared `@deepseek-ai/sch
 
 - [package.json](package.json): `version: 2.0.0`, `engines.dsh: ^0.2.3-alpha.2`; cordis is provided by the host and the plugin does not declare it as a peer dependency (no `peerDependencies` field), avoiding misleading warnings on `link:` installs; the target runtime is **DSH 0.2.3-alpha.2**.
 - The implementation uses `ctx.skills.register(...)`, `ctx.get('systemPrompt')`, and `systemPrompt.context(...)`; no unverified legacy interface names or events were restored.
-- Validation-script coverage ([scripts/validate.js](scripts/validate.js)): **21 checks** in total. Besides static checks for syntax, frontmatter/character budget (4000–8000 chars), relative-link count (>=50) and resource existence, it adds three kinds of checks: `exports` subpaths exist and are resolvable with `require.resolve` (including `./package.json` and `./cordis.patch.yml`); `npm pack --dry-run` **artifact integrity** (all required files present, no forbidden entries, file-count floor 23); release metadata present (`author` / `repository` / `homepage` / `bugs` / `engines.node`). It also maintains a **test-name manifest**: every current test name is pinned in the script and must appear verbatim in this run's `node --test tests/` output, so replacing the suite with empty tests cannot stay green.
+- Validation-script coverage ([scripts/validate.js](scripts/validate.js)): **22 checks** (21 static checks plus one `node --test` gate). Besides static checks for syntax, frontmatter/character budget (4000–8000 chars), relative-link count (>=50) and resource existence, it adds three kinds of checks: `exports` subpaths exist and are resolvable with `require.resolve` (including `./package.json` and `./cordis.patch.yml`); `npm pack --dry-run` **artifact integrity** (all required files present, no forbidden entries, file-count floor 23); release metadata present (`author` / `repository` / `homepage` / `bugs` / `engines.node`). Version and engine declarations are checked for shape only (SemVer, major >= 2, caret range for `engines.dsh`), so a patch release or a DSH bump needs no validator edit. It also maintains a **test-name manifest**: every current test name is pinned in the script and must appear verbatim in this run's `node --test tests/` output, so replacing the suite with empty tests cannot stay green.
 - Verification performed (results from this run):
-  - `node scripts/validate.js` → **21 checks all PASS, 0 FAIL, 0 SKIP, exit code 0** ([scripts/validate.js](scripts/validate.js));
-  - `node --test tests/` → **61 cases: 57 passed, 4 skipped (real-Cordis cases), 0 failed, exit code 0 on this machine (Windows)** (Node v26.13.1; as recorded in the repository, one platform-specific case is additionally skipped on Linux CI — 56 passed / 5 skipped there, still 61 total; [tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js), [tests/cordis-load.test.js](tests/cordis-load.test.js));
+  - `node scripts/validate.js` → **22 checks all PASS, 0 FAIL, 0 SKIP, exit code 0** ([scripts/validate.js](scripts/validate.js));
+  - `node --test tests/` → **63 cases**, 0 failed; the pass/skip split depends on whether that environment can resolve the host modules ([tests/plugin.test.js](tests/plugin.test.js), [tests/detect-cargo.test.js](tests/detect-cargo.test.js), [tests/cordis-load.test.js](tests/cordis-load.test.js)):
+    - **This machine (Windows, schemastery resolvable from the profile)**: 59 passed / 4 skipped (the 4 real-Cordis cases), Node v26.13.1, measured;
+    - **Main CI job (Linux, Node 20, no host modules installed)**: 57 passed / 6 skipped (4 Cordis + 1 Windows-only path case + 1 `Config` case that needs schemastery);
+    - **host-contract job (Linux, Node 24, cordis and schemastery installed)**: 62 passed / 1 skipped (only the Windows-only path case).
   - `npm pack --dry-run` → **23 files**;
   - Real-Cordis load: `ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`, running `--test tests/cordis-load.test.js` with the DSH Electron runtime → **4 passed / 0 skipped / 0 failed, exit code 0**, observing that `apply` really runs, a missing `systemPrompt` does not block loading, and the fiber reaches DISPOSED after `dispose`.
   - These are local checks inside the plugin repository; verification records of the host API contracts against 0.2.3-alpha.2 are in the maintainer audit `temp/v2/AUDIT.md` (outside this repository, not shipped in the package).
 
-**CI coverage limitation (stated honestly)**: CI ([.github/workflows/validate.yml](.github/workflows/validate.yml), `ubuntu-latest` with plain Node 20) runs only `node scripts/validate.js` and `npm pack --dry-run`. The 4 real-Cordis integration tests are **structurally skipped** there because the host module is unavailable, and are only reported as a WARN; **host-contract regressions are therefore NOT covered by CI**. Locally, the DSH Electron runtime (`ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`) runs them 4/4, but that is not part of CI and must not be described as "CI covered".
+**CI coverage (stated honestly)**: [.github/workflows/validate.yml](.github/workflows/validate.yml) has two jobs:
+
+- `validate` (`ubuntu-latest`, Node 20): runs `node scripts/validate.js` and `npm pack --dry-run`. It installs no host modules, so the 4 real-Cordis cases and the 1 `Config` case that needs schemastery are skipped; the validator reports the skip count as a WARN instead of counting them as passes.
+- `host-contract` (`ubuntu-latest`, Node 24): installs `@deepseek-ai/cordis@4` and `@deepseek-ai/schemastery@3` from npm and runs the whole suite with `DSH_REQUIRE_REAL_CORDIS=1`. In that mode an unresolvable cordis **fails** the job instead of skipping, so **host-contract regressions are covered by CI**. cordis ships an ESM-only entry point and `require()`ing it needs Node 22.12+, which is why that job uses Node 24.
+
+The same cases can be reproduced locally with the DSH Electron runtime (`ELECTRON_RUN_AS_NODE=1` + `NODE_PATH=<dsh>/node_modules`).
 
 ## Verification levels and command examples
 
-Inside the Skill ([SKILL.md §9](skills/rust-engineering-style/SKILL.md)) there are **Levels 0–3**; the specialized reference [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) extends them to **Levels 0–4**. Verify a batch, not every file edit.
+Inside the Skill ([SKILL.md §9](skills/rust-engineering-style/SKILL.md)) is the **authoritative wording**: Levels 0–3, with Level 1 keeping its "minimal verification" meaning. [testing-performance-and-dependencies.md](skills/rust-engineering-style/references/testing-performance-and-dependencies.md) adds Level 4 (security / dependency / performance) on the same scale and lists more **candidate** commands for Levels 1–2 (including earlier optional Clippy and `cargo doc`). Where the two differ, SKILL.md §9 is the floor: the extra commands in the specialized reference are optional add-ons, not requirements of that level. Verify a batch, not every file edit.
 
-| Level | Scenario | Actions / candidate commands |
+| Level | Scenario | Actions / candidate commands (floor) |
 |---|---|---|
-| Level 0 | Docs/comments only (no build by default) | Usually no Cargo run; if public rustdoc changed, consider `cargo doc` and doc tests |
+| Level 0 | Docs/comments only (no build by default) | Usually no Cargo run; if public rustdoc changed, consider `cargo doc` (doc tests: see the specialized reference) |
 | Level 1 | Local change | After finishing a batch: project format command (e.g. `cargo fmt --check`) plus minimal `cargo check` / unit tests on the affected package |
-| Level 2 | Feature delivery / multi-file refactor | Format check plus `cargo check` / `cargo test` on affected packages and Clippy on affected targets; consider `cargo doc` for new public API |
+| Level 2 | Feature delivery / multi-file refactor | Format check plus `cargo check` / `cargo test` on affected packages and Clippy on affected targets |
 | Level 3 | Pre-merge / formal delivery | Follow project CI; common candidates: `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc --workspace --no-deps` |
 | Level 4 (specialized reference only) | Security / dependency / performance review | Evaluate Miri / fuzz / sanitizers by toolchain suitability; `cargo audit` / `cargo deny`; Criterion / profiling only for a suspected hotspot or explicit request |
 
@@ -174,7 +183,7 @@ Inside the Skill ([SKILL.md §9](skills/rust-engineering-style/SKILL.md)) there 
 
 ## When tools are missing
 
-The plugin **never automatically installs** rustup components, Cargo subcommands, or third-party dependencies, and never runs installers on your behalf. When a tool is missing it only explains why and offers optional commands for you to decide, e.g. `rustup component add rustfmt clippy`, `cargo install cargo-audit` (or `cargo-deny` / `cargo-criterion`). These are examples only; whether and how to run them is up to you. Ordinary feature work should not incur Level 4 tooling costs.
+The plugin **never automatically installs** rustup components, Cargo subcommands, or third-party dependencies, and never runs installers on your behalf. When a tool is missing it only explains why and offers optional commands for you to decide, e.g. `rustup component add rustfmt clippy`, `cargo install cargo-audit` (or `cargo install cargo-deny` / `cargo install cargo-criterion`). These are examples only; whether and how to run them is up to you. Ordinary feature work should not incur Level 4 tooling costs.
 
 ## Privacy and boundaries
 
@@ -183,8 +192,8 @@ The following statements are based on the actual behaviour of [dsh/index.js](dsh
 - **No network access**: only Node built-in `fs` / `path` are used for local synchronous reads; there is no HTTP / fetch / network code.
 - **No telemetry**: no instrumentation, reporting, or background exfiltration.
 - **No credential reads**: no credentials or credential files are read; the only environment variables consulted are `DSH_PROFILE_DIR` and `DSH_PROFILE`, solely to locate the host-shared `@deepseek-ai/schemastery` for exporting the `Config` schema — all other environment variables are ignored; logs do not print environment secrets (covered by a test in [tests/plugin.test.js](tests/plugin.test.js)).
-- **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory and only checks whether `.git` exists there; capped at depth 64 with a `visited` guard, it stops at the filesystem root, the UNC share root, or a repository boundary marked by `.git`; it never walks directory contents, reads `.git` (directory or file), parses TOML, or touches unrelated directories.
-- **No automatic tool installation and no edits to your Rust project files**: it only reads its own [SKILL.md](skills/rust-engineering-style/SKILL.md) and `stat`s `Cargo.toml` up the path.
+- **No whole-disk scanning**: `findCargoManifest(cwd)` only `stat`s the fixed filename `Cargo.toml` in each ancestor directory and only checks whether `.git` exists there; capped at depth 64 with a `visited` guard, it stops at the filesystem root, the UNC share root, or a repository boundary marked by `.git`; it never walks directory contents, reads `.git` (directory or file), parses TOML, or touches unrelated directories. Results are cached per "directory + walk options" for 5 seconds (max 128 entries), so creating or deleting a `Cargo.toml` may keep the old answer for up to 5 seconds.
+- **No automatic tool installation and no edits to your Rust project files**: it never reads or modifies your sources or config. File access is limited to three places: reading its own [SKILL.md](skills/rust-engineering-style/SKILL.md), `stat`ing `Cargo.toml` up the path, and `require`ing the host-shared `@deepseek-ai/schemastery` to export the `Config` schema (which `readdirSync`s the profiles directory once to pick a version).
 
 ## Custom rules vs Google text; environment-specific rules
 
@@ -202,7 +211,8 @@ Results and methodology are in [BENCHMARK.md](BENCHMARK.md). Its experimental re
 ## Platform compatibility
 
 - **Windows / PowerShell**: there is no `chmod`; [clippy-check.sh](skills/rust-engineering-style/assets/clippy-check.sh) is a bash script and is **directly executable on Unix only**. On PowerShell, invoke it through Git Bash / WSL or run the equivalent commands manually. `findCargoManifest` uses `path.resolve` / `path.dirname`, handles drive letters (e.g. `C:\...`), both slash styles, and UNC paths (e.g. `\\server\share\...`), stopping at the share root; Windows path behaviour is covered by tests and all passed on Windows in this run.
-- **Git Bash / WSL**: Unix-like environments where you can `chmod +x clippy-check.sh` and run it, or use `bash clippy-check.sh`; drive letters / UNC paths follow Windows semantics.
+- **Git Bash**: uses the Windows Node build, so drive letters / UNC paths follow Windows semantics; you can `chmod +x clippy-check.sh` and run it, or use `bash clippy-check.sh`.
+- **WSL**: uses the Linux Node build, whose `path` is POSIX, so `C:\...` and UNC are not treated as Windows paths; use `/mnt/c/...` forms there; `chmod +x` and `bash` both work.
 - **Unix / Linux / macOS**: you can `chmod +x skills/rust-engineering-style/assets/clippy-check.sh` and execute it directly; `validate.js` and the tests also run with `node` on these platforms.
 - For cross-platform command execution, prefer forms already verified by the project's CI; do not present `chmod +x` as a universal requirement.
 

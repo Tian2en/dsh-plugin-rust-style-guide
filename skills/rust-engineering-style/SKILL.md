@@ -26,7 +26,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 
 - **SHOULD · Google**: `UpperCamelCase` types, `snake_case` functions/variables/modules, conventional constants; clear domain names.
 - **SHOULD · Google**: Follow project import conventions; else one module per `use`, module-qualified free functions, direct type/trait imports.
-- **AVOID · Google**: Production glob imports; `mod tests`, preludes and C++ namespace merging are exceptions. **AVOID · Plugin Extension**: generated code may be exempt.
+- **AVOID · Google**: Glob imports, except Google's own cases (`use super::*` in inline modules, `use enum::*`, non-leaf `pub use submodule::*`, C++ namespace merging into a private module); third-party preludes are reviewer discretion, and defining a prelude should be avoided. **AVOID · Plugin Extension**: generated code may be exempt.
 - **AVOID · Plugin Extension**: Shadowing that hides meaning or conflates lifetimes/states; idiomatic shadowing (type narrowing, normalization, `Option`/`Result` destructuring) is fine.
 
 ## 4. Ownership and Borrowing
@@ -38,7 +38,7 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 
 ## 5. Function Signatures
 
-- **CONTEXT · Google**: Replace opaque boolean positionals with an enum/options struct; an obvious local `bool` may stay — `process(true, false)` is the problem, not `bool`.
+- **CONTEXT · Google + Plugin Extension**: Prefer an enum/options struct over opaque boolean positionals (Google: `enum` over `bool` in APIs); an obvious local `bool` may stay — `process(true, false)` is the problem, not `bool`.
 - **SHOULD · Rust API Guidelines**: Library APIs accept flexible refs (`&str`, `&[T]`, `impl AsRef<Path>`) and may use `impl IntoIterator`; application code prefers slice/`Vec`.
 - **CONTEXT · Google**: Return `impl Iterator` when it avoids allocation; `Vec` is fine when callers need ownership. **CONTEXT · Plugin Extension**: Respect SemVer/MSRV; `#[non_exhaustive]` only when needed (ref. Google).
 - **SHOULD · Google**: Use `new`/`try_new`/`from_foo`/`as_foo`/`to_foo`/`into_foo` and `len()`/`is_empty()` naming.
@@ -53,8 +53,8 @@ Load only task-relevant rules. `rustfmt` owns layout, `clippy` owns linting; do 
 ## 7. Errors and Panic
 
 - **SHOULD · Google**: `Option` for absence, `Result` for recoverable failures callers must handle, `panic!` for defects/broken invariants — not ordinary bad input.
-- **CONTEXT · Google**: Structured library errors implementing `std::error::Error`; application boundaries may use `anyhow` if adopted. Propagate with `?`.
-- **AVOID · Google**: Bare `.unwrap()` without justification: prefer `?`, `match`, `if let`, `let-else`; use `expect("reason")` for deliberate invariants. Tests may use `unwrap`/`expect`; do not swallow errors to chase "zero panic".
+- **CONTEXT · Google + Plugin Extension**: Structured library errors implement `std::error::Error` and propagate with `?`; an aggregator like `anyhow` is fine at an application boundary, but only after checking the project's existing convention.
+- **AVOID · Google**: Bare `.unwrap()` without justification; prefer `?`, `match`, `if let`, `let-else`, and `expect("reason")` for deliberate invariants (Google prefers `expect`). **CONTEXT · Plugin Extension**: tests may use `unwrap`/`expect` as intent, and errors must not be swallowed merely to chase "zero panic".
 - **CONTEXT · Google**: Check arithmetic/bounds for untrusted input and overflow; assertions state the invariant.
 
 ## 8. Public API Documentation

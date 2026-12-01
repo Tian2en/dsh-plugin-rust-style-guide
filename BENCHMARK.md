@@ -42,11 +42,11 @@ v1 实验方法：两组独立子代理收到**完全相同的题目**；唯一�
 | 分项 | 实测字符数 | 粗估 tokens（chars÷4） | 依据 |
 |---|---:|---:|---|
 | L1 frontmatter（[SKILL.md](skills/rust-engineering-style/SKILL.md) 的 `---` 之间含分隔符） | 531 | 133 | 531 ÷ 4 = 132.75 → 133 |
-| L2 SKILL.md 正文（不含 frontmatter） | 7001 | 1750 | 7001 ÷ 4 = 1750.25 → 1750 |
+| L2 SKILL.md 正文（不含 frontmatter） | 7400 | 1850 | 7400 ÷ 4 = 1850 |
 | L3 FFI 参考 [unsafe-and-ffi.md](skills/rust-engineering-style/references/unsafe-and-ffi.md) | 6652 | 1663 | 6652 ÷ 4 = 1663 |
 | 两个 assets：[module-template.rs](skills/rust-engineering-style/assets/module-template.rs) 1284 + [clippy-check.sh](skills/rust-engineering-style/assets/clippy-check.sh) 376 | 1660 | 415 | 1284 ÷ 4 = 321，376 ÷ 4 = 94，合计 415 |
 
-L1 与 L2 正文之和就是整份 [SKILL.md](skills/rust-engineering-style/SKILL.md) 的 7532 字符 ≈ 1883 tokens，**不要再把整份文件重复相加一次**。本次触发的技能文本合计为 531 + 7001 + 6652 + 1660 = **15844 字符**，15844 ÷ 4 = **3961 tokens（粗估）**，与 133 + 1750 + 1663 + 415 = **3961** 一致。若把默认注入提示也计入上下文（`SKILL_HINT` 91 字符 + `TOOLCHAIN_CLAUSE` 63 字符 = 154 字符 ≈ 39 tokens，仅找到 `Cargo.toml` 且未关闭注入时出现），则为 15844 + 154 = 15998 字符 ÷ 4 ≈ **4000 tokens（粗估）**；若只关 `enforceToolingReminder`，提示为 91 字符 ≈ 23 tokens，合计 15935 ÷ 4 ≈ **3984 tokens（粗估）**。旧文的「88 / 918 / 478 / 415 / 约 1,800」作废：其分项相加实为 1,899，且各分项已过时。以上数字不得作为精确成本引用，见 §2.3。
+L1 与 L2 正文之和就是整份 [SKILL.md](skills/rust-engineering-style/SKILL.md) 的 7931 字符 ≈ 1983 tokens，**不要再把整份文件重复相加一次**。本次触发的技能文本合计为 531 + 7400 + 6652 + 1660 = **16243 字符**，16243 ÷ 4 ≈ **4061 tokens（粗估）**，与 133 + 1850 + 1663 + 415 = **4061** 一致。若把默认注入提示也计入上下文（`SKILL_HINT` 91 字符 + `TOOLCHAIN_CLAUSE` 63 字符 = 154 字符 ≈ 39 tokens，仅找到 `Cargo.toml` 且未关闭注入时出现），则为 16243 + 154 = 16397 字符 ÷ 4 ≈ **4099 tokens（粗估）**；若只关 `enforceToolingReminder`，提示为 91 字符 ≈ 23 tokens，合计 16334 ÷ 4 ≈ **4084 tokens（粗估）**。旧文的「88 / 918 / 478 / 415 / 约 1,800」作废：其分项相加实为 1,899，且各分项已过时。以上数字不得作为精确成本引用，见 §2.3。
 
 ### 1.2 实验二：Rust 俄罗斯方块
 
@@ -93,7 +93,7 @@ L1 与 L2 正文之和就是整份 [SKILL.md](skills/rust-engineering-style/SKIL
 
 **差异来源分析（v1 作者的解释性假设，样本量 1，未经验证）**
 
-1. 按**当前文件**重算，技能直接注入的上下文（L1 frontmatter + L2 正文 + L3 FFI + 两个 assets）为 **3961 tokens（粗估）**，计入默认注入提示则约 **4000 tokens**（均为 chars÷4 粗估，非 Tokenizer 实测，见 §1.1 与 §2.3）。原文据此认为它不是总差值的主因；该判断仍是 v1 单次实验的假设，且重算数字描述的是当前文件规模，不是 v1 当时的实测值。
+1. 按**当前文件**重算，技能直接注入的上下文（L1 frontmatter + L2 正文 + L3 FFI + 两个 assets）为 **4061 tokens（粗估）**，计入默认注入提示则约 **4099 tokens**（均为 chars÷4 粗估，非 Tokenizer 实测，见 §1.1 与 §2.3）。原文据此认为它不是总差值的主因；该判断仍是 v1 单次实验的假设，且重算数字描述的是当前文件规模，不是 v1 当时的实测值。
 2. 原文记录：实验组总 token 的 95.1% 是 cache-read，对照组为 89.5%，并据此推测「多出的 30 个步骤反复重发历史上下文」是主要成本。注意：cache-read token 是**已从缓存读取的历史上下文**，不是模型新生成的内容（见 §2.2）。
 3. 原文记录：实验组多出的步骤主要用于修复 6 类问题（测试函数名语法、未用 import、误用 `Score::from`、2 个消行测试逻辑、clippy trait lint、8 项 pedantic lint），以及主动运行 asset 脚本中的 pedantic clippy 变体（题目未要求）。
 4. 原文记录：`Output tokens / 代码行数`：实验组 41.8，对照组 42.9，几乎相同，并据此推测多出的 token 不是「写得啰嗦」，而是「反复验证与修正」。此为单次观察的假设，不能推广。
@@ -125,7 +125,7 @@ L1 与 L2 正文之和就是整份 [SKILL.md](skills/rust-engineering-style/SKIL
 
 ### 2.3 Token 换算的计量口径
 
-- 旧文「约 88 / 918 / 478 / 415 / 1,800 tokens」以及差异分析中「约 1,300–1,800 tokens」均已作废：前者分项相加为 1,899 却写作「约 1,800」，且各分项已与实际文件不符。按当前文件重算为 133 + 1750 + 1663 + 415 = **3961 tokens**（计入默认提示约 **4000**；仅保留 91 字符提示约 **3984**）。所有数字均来自「`fs.readFileSync(path,'utf8').length ÷ 4` 后四舍五入」这一粗估口径，依据是当前仓库中实际文件的字符数；**不是目标模型 Tokenizer 的实测结果**。
+- 旧文「约 88 / 918 / 478 / 415 / 1,800 tokens」以及差异分析中「约 1,300–1,800 tokens」均已作废：前者分项相加为 1,899 却写作「约 1,800」，且各分项已与实际文件不符。按当前文件重算为 133 + 1850 + 1663 + 415 = **4061 tokens**（计入默认提示约 **4099**；仅保留 91 字符提示约 **4084**）。所有数字均来自「`fs.readFileSync(path,'utf8').length ÷ 4` 后四舍五入」这一粗估口径，依据是当前仓库中实际文件的字符数；**不是目标模型 Tokenizer 的实测结果**。
 - 规划与审计要求：Token 预算必须用目标 Tokenizer 实测；粗估值必须明确标注为估算，不得与实测值混用或作为精确成本引用。
 - 因此，上述粗估数字仅用于说明量级，不能作为「静态注入成本精确为 N tokens」的依据；V2 实验必须用目标 Tokenizer 重测并在模板中注明测量方式。
 

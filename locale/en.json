@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Rust engineering style guide",
-    "description": "Registers a low-token, progressive-disclosure Rust engineering skill in DeepSeek Harness. It triggers when writing, reviewing, refactoring or debugging Rust code, designing APIs, handling errors, or using unsafe/FFI, and can inject a short toolchain reminder in Rust workspaces. Enable it to get style and safety guardrails while coding."
+    "description": "Registers an on-demand, statically injected Rust engineering skill in DeepSeek Harness: the entry point carries only high-signal rules and routing, while details are loaded from six specialized references per task. It triggers when writing, reviewing, refactoring or debugging Rust code, designing APIs, handling errors, or using unsafe/FFI, and can inject one short toolchain-verification reminder in Rust projects (a single crate included; it names no cargo command and can be switched off). Enable it to get style and safety guardrails while coding."
   }
 }

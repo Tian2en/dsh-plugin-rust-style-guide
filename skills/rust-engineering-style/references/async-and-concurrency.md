@@ -24,7 +24,7 @@
 
 ## Guard lifetime across `.await`
 
-- **SHOULD · Plugin Extension**: Do not hold a synchronous `MutexGuard` / `RwLockGuard` across `.await`; a non-`Send` guard makes the future un-sendable, and a `Send` guard can deadlock after a thread switch. Narrow the scope, copy out the data, or use message passing.
+- **SHOULD · Plugin Extension**: Do not hold a synchronous `MutexGuard` / `RwLockReadGuard` / `RwLockWriteGuard` across `.await`. `std::sync` guards are `!Send`, so the future stops being sendable (spawning it fails to compile), and a guard that spans awaited work also blocks the executor thread. Narrow the scope, copy out the data, or use message passing.
 - **CONTEXT · Plugin Extension**: A runtime async mutex may be held across `.await` when required, but costs more than a short critical section.
 - **SHOULD · Plugin Extension**: Check the `Send` bound of futures given to the executor; use an inner block rather than `drop(guard)` before `.await`.
 
@@ -50,7 +50,7 @@ let result = fetch(snapshot).await;
 
 ## Poison and recovery
 
-- **CONTEXT · Plugin Extension**: A panic while holding a `std::sync::Mutex` / `RwLock` poisons it; `lock()` returns a `Result`. Decide from the application invariant: propagate when data may be inconsistent, or recover via `PoisonError::into_inner()` only after verifying consistency. Do not silently ignore poisoning. Note: Google's guide says "Never reach inside a poisoned mutex"; the recovery option above is a deliberate Plugin Extension, not Google guidance.
+- **CONTEXT · Plugin Extension**: A panic while holding a `std::sync::Mutex` / `RwLock` poisons it; `Mutex::lock`, `RwLock::read` and `RwLock::write` return a `LockResult` (`Result`). Decide from the application invariant: propagate when data may be inconsistent, or recover via `PoisonError::into_inner()` only after verifying consistency. Do not silently ignore poisoning. Note: Google's guide says "Never reach inside a poisoned mutex"; the recovery option above is a deliberate Plugin Extension, not Google guidance.
 
 ## Crate and module layout context
 

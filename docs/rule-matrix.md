@@ -57,13 +57,13 @@
   strength: AVOID
   source: Plugin Extension (shadowing) / Google (glob imports)
   scope: [naming, imports, modules]
-  summary: "避免生产 glob import（Google 规则）与掩盖含义的遮蔽（插件扩展）；mod tests、prelude、C++ 合并为 Google 例外，生成代码为插件豁免，类型收窄和 Option/Result 解构为例外 / Avoid production glob imports (Google) and shadowing that hides meaning (Plugin Extension); mod tests, preludes and C++ merging are Google exceptions, generated code is a Plugin Extension exemption, type narrowing and Option/Result destructuring are exceptions."
-  exceptions: ["idiomatic shadowing: type narrowing, normalization, Option/Result destructuring", "test modules and preludes (Google), C++ namespace merging (Google), generated code (Plugin Extension)"]
+  summary: "避免生产 glob import（Google 规则）与掩盖含义的遮蔽（插件扩展）；Google 允许 `use super::*`（内联模块）、`use enum::*`、非叶模块的 `pub use submodule::*` 与 C++ 命名空间合并，第三方 prelude 由 reviewer 决定且不建议自定义 prelude；生成代码为插件豁免，类型收窄和 Option/Result 解构为例外 / Avoid production glob imports (Google) and shadowing that hides meaning (Plugin Extension); Google permits `use super::*` in inline modules, `use enum::*`, non-leaf `pub use submodule::*` and C++ namespace merging, third-party preludes are reviewer discretion while defining a prelude is discouraged; generated code is a Plugin Extension exemption, type narrowing and Option/Result destructuring are exceptions."
+  exceptions: ["idiomatic shadowing: type narrowing, normalization, Option/Result destructuring", "Google: `use super::*` in inline modules, `use enum::*`, non-leaf `pub use submodule::*`, C++ namespace merging", "Plugin Extension: generated code"]
   verification: [manual-review]
 
 # 证据: skills/rust-engineering-style/SKILL.md:41 + references/ownership-types-and-api.md:58-59 · 关键词: opaque positional booleans / process(true, false) / do not ban bool
 - id: API-BOOL-001
-  strength: CONTEXT
+  strength: CONTEXT（内层 SHOULD + AVOID）
   source: Google / Plugin Extension
   scope: [function-signatures, api]
   summary: "用语义 enum 或 options struct 取代含义不清的位置 bool；语义明显的局部 bool 可保留 / Replace opaque boolean positionals with an enum or options struct; an obvious local bool may stay — process(true, false) is the problem, not bool."
@@ -126,7 +126,7 @@
 
 # 证据: skills/rust-engineering-style/references/unsafe-and-ffi.md:16-19 · 关键词: soundness / // SAFETY: / # Safety
 - id: UNS-SAFETY-001
-  strength: MUST (soundness) / SHOULD (# Safety docs)
+  strength: MUST + SHOULD
   source: Rust Reference / Google (// SAFETY:) / Rust API Guidelines · Clippy (# Safety)
   scope: [unsafe, soundness]
   summary: "unsafe 不豁免 UB 规则，安全调用方不得触发 UB；每个 unsafe block 写 // SAFETY: 注释（Google），公开 unsafe fn/trait 写 # Safety 文档（Rust API Guidelines / Clippy missing_safety_doc） / unsafe does not exempt UB rules; every unsafe block needs a // SAFETY: comment and public unsafe items a # Safety section."
@@ -223,26 +223,26 @@
 
 | id | 文件路径 : 行 | 关键词 | 英文规则摘要（与 skill 正文一致） |
 |---|---|---|---|
-| PRI-SOURCE-001 | `SKILL.md:17` | Source Priority / override | Project manifest, toolchain, CI and code patterns override plugin defaults |
-| CON-CRATE-001 | `SKILL.md:23` | Library vs Application | Classify the crate first; libraries favor compatibility, applications favor simplicity |
-| NAM-SHADOW-001 | `SKILL.md:30` | shadowing that hides meaning / exceptions | Avoid shadowing that hides meaning; type narrowing and destructuring are exceptions |
-| API-BOOL-001 | `SKILL.md:41`；`references/ownership-types-and-api.md:58-59` | opaque positional booleans / do not ban bool | Prefer enum/options over opaque booleans; do not ban bool itself |
-| API-NEWTYPE-001 | `SKILL.md:51`；`references/ownership-types-and-api.md:47-48` | Newtypes / not every u64 | Newtypes for distinct semantics; do not wrap every u64 or short-lived local |
-| API-DERIVE-001 | `SKILL.md:48`；`references/ownership-types-and-api.md:76` | Derive by semantics / no mechanical Eq on floats | Derive traits by semantics, not a checklist; no mechanical Eq on floats |
-| ERR-CHOICE-001 | `SKILL.md:55`；`references/errors-and-docs.md:35` | Option / Result / panic! | Option for absence, Result for recoverable failure, panic! for bugs |
-| ERR-TYPE-001 | `references/errors-and-docs.md:17-19` | do not erase into String / structured error | Do not erase errors into String; keep structured, distinguishable errors |
-| ERR-UNWRAP-001 | `SKILL.md:57`；`references/errors-and-docs.md:47-50` | bare unwrap / expect("reason") / production vs test | Avoid bare unwrap; use expect("reason"); production and test rules differ |
-| DOC-RUSTDOC-001 | `SKILL.md:62`；`references/errors-and-docs.md:65-68` | rustdoc / # Errors / # Panics / # Safety | Public items need rustdoc with behavior, errors, panics, safety and boundaries |
-| UNS-SAFETY-001 | `references/unsafe-and-ffi.md:16-19` | soundness / // SAFETY: / # Safety | unsafe does not exempt UB rules; every block needs // SAFETY: |
-| UNS-PTR-001 | `references/unsafe-and-ffi.md:23-25` | non-null not valid / from_raw_parts / provenance | A non-null pointer is not necessarily valid; a null check alone is insufficient |
-| UNS-TRANSMUTE-001 | `references/unsafe-and-ffi.md:26-27` | transmute / const provenance UB | Avoid transmute; never transmute a provenance pointer to an integer in const |
-| FFI-LAYOUT-001 | `references/unsafe-and-ffi.md:31-33` | no Rust-owned layout / repr(C) / who frees | Do not pass Rust-owned layout types across FFI; define ownership and freeing side |
-| FFI-ABI-001 | `references/unsafe-and-ffi.md:39-43` | unwind vs non-unwind / panic=unwind abort | A Rust panic at a non-unwinding boundary aborts, it is not UB |
-| FFI-CATCH-001 | `references/unsafe-and-ffi.md:44` | catch_unwind / Rustonomicon status-code pattern / not default template | Do not use catch_unwind as a default FFI template or general try/catch; status-code pattern is Rustonomicon |
-| ASYNC-LOCK-001 | `references/async-and-concurrency.md:27-29` | Guard across .await / Send bound | Do not hold a sync MutexGuard/RwLockGuard across .await |
-| ASYNC-TASK-001 | `references/async-and-concurrency.md:47-48` | bounded background work / detached task | Bound background work; give each task a lifecycle and shutdown |
-| VER-LEVEL-001 | `SKILL.md:66`；`references/testing-performance-and-dependencies.md:60-82` | verify a batch / L0-3 in SKILL, L0-4 in testing ref / candidates | Verify a batch by level; candidates, not defaults; project CI takes precedence |
-| DEP-ADD-001 | `references/testing-performance-and-dependencies.md:51-53` | check Cargo.toml / no auto-upgrade / audit & deny | State necessity before adding a dependency; audit/deny are extra checks |
+| PRI-SOURCE-001 | `skills/rust-engineering-style/SKILL.md:17` | Source Priority / override | Project manifest, toolchain, CI and code patterns override plugin defaults |
+| CON-CRATE-001 | `skills/rust-engineering-style/SKILL.md:23` | Library vs Application | Classify the crate first; libraries favor compatibility, applications favor simplicity |
+| NAM-SHADOW-001 | `skills/rust-engineering-style/SKILL.md:30` | shadowing that hides meaning / exceptions | Avoid shadowing that hides meaning; type narrowing and destructuring are exceptions |
+| API-BOOL-001 | `skills/rust-engineering-style/SKILL.md:41`；`skills/rust-engineering-style/references/ownership-types-and-api.md:58-59` | opaque positional booleans / do not ban bool | Prefer enum/options over opaque booleans; do not ban bool itself |
+| API-NEWTYPE-001 | `skills/rust-engineering-style/SKILL.md:51`；`skills/rust-engineering-style/references/ownership-types-and-api.md:47-48` | Newtypes / not every u64 | Newtypes for distinct semantics; do not wrap every u64 or short-lived local |
+| API-DERIVE-001 | `skills/rust-engineering-style/SKILL.md:48`；`skills/rust-engineering-style/references/ownership-types-and-api.md:76` | Derive by semantics / no mechanical Eq on floats | Derive traits by semantics, not a checklist; no mechanical Eq on floats |
+| ERR-CHOICE-001 | `skills/rust-engineering-style/SKILL.md:55`；`skills/rust-engineering-style/references/errors-and-docs.md:35` | Option / Result / panic! | Option for absence, Result for recoverable failure, panic! for bugs |
+| ERR-TYPE-001 | `skills/rust-engineering-style/references/errors-and-docs.md:17-19` | do not erase into String / structured error | Do not erase errors into String; keep structured, distinguishable errors |
+| ERR-UNWRAP-001 | `skills/rust-engineering-style/SKILL.md:57`；`skills/rust-engineering-style/references/errors-and-docs.md:47-50` | bare unwrap / expect("reason") / production vs test | Avoid bare unwrap; use expect("reason"); production and test rules differ |
+| DOC-RUSTDOC-001 | `skills/rust-engineering-style/SKILL.md:62`；`skills/rust-engineering-style/references/errors-and-docs.md:65-68` | rustdoc / # Errors / # Panics / # Safety | Public items need rustdoc with behavior, errors, panics, safety and boundaries |
+| UNS-SAFETY-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:16-19` | soundness / // SAFETY: / # Safety | unsafe does not exempt UB rules; every block needs // SAFETY: |
+| UNS-PTR-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:23-25` | non-null not valid / from_raw_parts / provenance | A non-null pointer is not necessarily valid; a null check alone is insufficient |
+| UNS-TRANSMUTE-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:26-27` | transmute / const provenance UB | Avoid transmute; never transmute a provenance pointer to an integer in const |
+| FFI-LAYOUT-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:31-33` | no Rust-owned layout / repr(C) / who frees | Do not pass Rust-owned layout types across FFI; define ownership and freeing side |
+| FFI-ABI-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:39-43` | unwind vs non-unwind / panic=unwind abort | A Rust panic at a non-unwinding boundary aborts, it is not UB |
+| FFI-CATCH-001 | `skills/rust-engineering-style/references/unsafe-and-ffi.md:44` | catch_unwind / Rustonomicon status-code pattern / not default template | Do not use catch_unwind as a default FFI template or general try/catch; status-code pattern is Rustonomicon |
+| ASYNC-LOCK-001 | `skills/rust-engineering-style/references/async-and-concurrency.md:27-29` | Guard across .await / Send bound | Do not hold a sync MutexGuard/RwLockReadGuard/RwLockWriteGuard across .await |
+| ASYNC-TASK-001 | `skills/rust-engineering-style/references/async-and-concurrency.md:47-48` | bounded background work / detached task | Bound background work; give each task a lifecycle and shutdown |
+| VER-LEVEL-001 | `skills/rust-engineering-style/SKILL.md:66`；`skills/rust-engineering-style/references/testing-performance-and-dependencies.md:60-82` | verify a batch / L0-3 in SKILL, L0-4 in testing ref / candidates | Verify a batch by level; candidates, not defaults; project CI takes precedence |
+| DEP-ADD-001 | `skills/rust-engineering-style/references/testing-performance-and-dependencies.md:51-53` | check Cargo.toml / no auto-upgrade / audit & deny | State necessity before adding a dependency; audit/deny are extra checks |
 
 > 上表中的 `SKILL.md` = `skills/rust-engineering-style/SKILL.md`，`references/…` = `skills/rust-engineering-style/references/…`（完整相对路径已在第 2 节各条 `# 证据` 注释中给出）。
 
@@ -275,13 +275,13 @@
 | 3 | Newtypes for Domain Primitives：领域值一律包装 | 易被理解为所有领域值都要 Newtype；Google 只在有语义/独立 API/可换表示/防混用时用 | 改为 SHOULD + AVOID；AUDIT.md §3 #3；本表 §1 #3 |
 | 4 | 公共类型必须 derive 一组 Trait | 清单式"凑齐"忽略逐 trait 语义前提（外部资源 `Clone`、`Copy` 稳定性、`Eq` 自反、`Default` 有意义） | 改为按语义判断的 CONTEXT；AUDIT.md §3 #4 / §4.3 |
 | 5 | Never call `.unwrap()` in non-test code | 绝对化；生产/测试应分开，刻意 panic 用 `expect("原因")`，不为"零 panic"吞错 | 改为 AVOID + SHOULD + CONTEXT；AUDIT.md §3 #5 / §4.4 |
-| 6 | FFI 边界的 Rust panic 一概是 UB | 事实错误：Rust Reference 下 `panic=unwind` + non-unwinding 边界是 abort 非 UB；仅真正 unwind 越过禁止 unwinding frame 才 UB | 当前 `unsafe-and-ffi.md:39-43` 已写对，保留复核；AUDIT.md §3 #6 / §4.5（规划前提过时） |
+| 6 | FFI 边界的 Rust panic 一概是 UB | 事实错误：Rust Reference 下 `panic=unwind` + non-unwinding 边界是 abort 非 UB；仅真正 unwind 越过禁止 unwinding frame 才 UB | 当前 `skills/rust-engineering-style/references/unsafe-and-ffi.md:39-43` 已写对，保留复核；AUDIT.md §3 #6 / §4.5（规划前提过时） |
 | 7 | 所有 FFI 入口必须 `catch_unwind` | 非通用模板；不能捕获 `panic=abort`，捕获外部异常行为 unspecified（abort 或 opaque Err），不可依赖；Google 明确 "Don't call `panic::catch_unwind`" | 改为按需评估的 SHOULD；AUDIT.md §3 #7 / §4.6 |
 | 8 | 每次编辑跑全量 Clippy（含 pedantic）/ Workspace 测试 | 四处命令不一致、pedantic 默认化、Token/工具成本失控 | 改为分级验证（Skill 正文 L0–L3、专项参考 L0–L4）、候选命令；AUDIT.md §3 #8 / §5.1 |
 | 9 | 仅查 cwd 下的 Cargo.toml | 子目录会话误判为非 Rust 项目 | 需实现向上有限查找；当前 `dsh/index.js#findCargoManifest` 已实现（向上有限查找 + `.git` 仓库边界，已整改）；AUDIT.md §3 #9 |
 | 10 | System Prompt / Skill / 脚本指令各自维护 | 多入口命令互相矛盾，违反"单一验证决策源" | 需统一；当前 `dsh/index.js` 已改为按需注入提示（默认 154 字符 / 最低 91 字符）、不含硬编码 cargo 命令（已整改）；AUDIT.md §5.1 / 规划 §7 |
 | 11 | "SKILL.md 约 918 tokens / L1 约 88 tokens"（按 4 字符/token 估算） | 实测字符数为 6982（旧状态），规划要求用目标 Tokenizer 实测，不能 chars/4 后宣称精确值 | 数字作废；AUDIT.md §4.7 / §5.4 |
-| 12 | "`catch_unwind` 阻止 panic 跨 C 边界"（基准叙述） | 易被误读为通用默认方案 | 措辞待修正；AUDIT.md §4.6（`BENCHMARK.md:31`） |
+| 12 | "`catch_unwind` 阻止 panic 跨 C 边界"（基准叙述） | 易被误读为通用默认方案 | 措辞待修正；AUDIT.md §4.6（`BENCHMARK.md:37`） |
 | 13 | `chmod +x` 作为 Unix 通用要求 | 环境特定；需按 PowerShell / Git Bash / WSL / Unix 分别核对 | 作废通用要求；AUDIT.md §5.7（README 相关叙述） |
 
 ---
@@ -290,6 +290,6 @@
 
 - `temp/v2/AUDIT.md` 反映的是较早工作区快照：其中称 `SKILL.md` 为 6982 字符的 v1 风格、存在 `references/crate-and-async.md`。当前真实仓库的 `SKILL.md` 已是 V2 风格（91 行）、`references/` 为 6 份目标文件，`crate-and-async.md` 不在其中。本矩阵的"所在文件"与行号以当前真实文件为准，AUDIT.md 仅作历史回溯。
 - `dsh/index.js` 的 Cargo 检测与按需提示已落地（`findCargoManifest`、`SKILL_HINT`/`TOOLCHAIN_CLAUSE` 与 `apply` 内的按需注入均已落地；提示默认 154 字符、最低 91 字符，不含任何具体 cargo 命令）。早期版本以 `dsh/index.js` 的行号引用该实现，因文件增长行号已漂移，现统一改为符号引用。第 1 节 #9/#10 记录的历史待整改项现已整改，证据见上。
-- 编写本矩阵时未运行 `git` 与 `scripts/validate.js`（当时受任务约束）；该限制已解除：现在 `node scripts/validate.js` 为 21 项全 PASS、exit 0（其中包含本文件的相对链接解析），`node --test tests/` 为 61 条 / 57 过 / 4 跳过。
+- 编写本矩阵时未运行 `git` 与 `scripts/validate.js`（当时受任务约束）；该限制已解除：现在 `node scripts/validate.js` 为 22 项全 PASS、exit 0（其中包含本文件的相对链接解析），`node --test tests/` 为 63 条 / 59 过 / 4 跳过。
 - `[chrome]` / `[Fuchsia]` 的具体条目数量取决于 Google 原文的完整程度；第 4 节只列 skill 正文中显式标注或明显环境相关的项。
 - 本文件不含任何新增依赖；`exceptions` 中提到的 `miri` / `cargo doc` / `clippy` 均为工具候选而非强制必跑项。

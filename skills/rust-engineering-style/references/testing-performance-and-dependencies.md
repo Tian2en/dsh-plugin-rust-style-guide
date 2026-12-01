@@ -61,6 +61,8 @@
 
 All commands below are **candidate commands, not unconditional fixed commands**. Confirm workspace / MSRV / features / platform / CI first; project configuration takes priority. Here `default` means the standard action normally expected at that level, not a default that overrides project settings; project CI and existing configuration always win.
 
+These levels refine [SKILL.md §9](../SKILL.md). Where this list adds work to a level — Clippy already at Level 1, `cargo doc` / doc tests at Level 2 — treat it as an optional add-on: SKILL.md's minimal set is the floor, and the extra commands are worth running only when the change actually touches those surfaces.
+
 - **Level 0 — docs/comments only (default: no build)**: For changed rustdoc blocks or public API docs, consider `cargo doc` and doc tests (candidate).
 - **Level 1 — local change (default: minimal check)**: Finish a batch first; `cargo fmt --check` plus minimal `cargo check` / unit tests / Clippy on affected targets (candidate).
 - **Level 2 — feature delivery / multi-file refactor (default: targeted)**: Format; `cargo check` / `cargo test` for the affected package; Clippy for affected targets; `cargo doc` and doc tests for new public API (candidate).
