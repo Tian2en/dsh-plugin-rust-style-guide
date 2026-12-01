@@ -177,10 +177,33 @@ test('normal registration passes a valid SkillRegistration', () => {
   assert.equal(skill.source, '@dsh/plugin-rust-style-guide');
 });
 
-test('SKILL.md file content is passed into registration', () => {
+test('SKILL.md body is passed into registration without its frontmatter', () => {
   const ctx = makeCtx();
   plugin.apply(ctx, {});
-  assert.equal(ctx.registrations[0].content, SKILL_CONTENT);
+  const { content } = ctx.registrations[0];
+
+  // DSH's file-based skill providers strip frontmatter; a runtime registration
+  // must match that or the model sees `name:`/`description:` as prose.
+  assert.ok(!content.startsWith('---'), 'frontmatter delimiters must be stripped from content');
+  assert.ok(!content.includes('\nname: rust-engineering-style'), 'frontmatter keys must not reach the body');
+  assert.ok(content.startsWith('# Rust Engineering'), 'content must start with the SKILL.md heading');
+  // The stripped body is exactly the file minus its frontmatter block.
+  const fm = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(SKILL_CONTENT);
+  assert.ok(fm, 'fixture SKILL.md must have a frontmatter block');
+  assert.equal(content, SKILL_CONTENT.slice(fm[0].length).trim());
+});
+
+test('stripFrontmatter removes only a leading frontmatter block', () => {
+  assert.equal(typeof plugin.stripFrontmatter, 'function',
+    'stripFrontmatter must be exported (frontmatter/content contract)');
+  assert.equal(plugin.stripFrontmatter('---\nname: x\n---\nbody\n'), 'body');
+  assert.equal(plugin.stripFrontmatter('\uFEFF---\r\ndescription: y\r\n---\r\nbody\r\n'), 'body');
+  assert.equal(plugin.stripFrontmatter('no frontmatter here'), 'no frontmatter here');
+  assert.equal(plugin.stripFrontmatter('---\nname: x\n---\n'), '---\nname: x\n---\n',
+    'a frontmatter-only file must fall back to its raw content, never to an empty body');
+  assert.equal(plugin.stripFrontmatter(undefined), undefined);
+  assert.equal(plugin.stripFrontmatter('body\n---\nname: late\n---\n'),
+    'body\n---\nname: late\n---\n', 'a non-leading block is body text, not frontmatter');
 });
 
 test('registered description comes from the SKILL.md frontmatter', () => {
@@ -559,6 +582,31 @@ test('findCargoManifest with injected fs bypasses the cache', (t) => {
   assert.equal(plugin.findCargoManifest(root, { fs: fakeFs }), manifest);
   assert.equal(plugin.findCargoManifest(root, { fs: fakeFs }), manifest);
   assert.equal(stats, 2, 'opts.fs must never hit the module-level cache');
+});
+
+// The cache key must carry the walk options: a boundary-disabled result used to
+// be served to a later default call for the same directory (regression).
+test('findCargoManifest cache entries are keyed by the walk options', (t) => {
+  const root = makeTempRoot(t);
+  const manifest = path.join(root, 'Cargo.toml');
+  fs.writeFileSync(manifest, '[package]\nname = "ancestor"\n');
+  const repo = path.join(root, 'worktree');
+  const sub = path.join(repo, 'src');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(sub, { recursive: true });
+  clearManifestCache();
+
+  // Boundary disabled: the ancestor manifest is reachable through the .git marker.
+  assert.equal(plugin.findCargoManifest(sub, { stopAtRepoBoundary: false }), manifest);
+  // Same directory, default options: the .git boundary must still win.
+  assert.equal(plugin.findCargoManifest(sub), null,
+    'a boundary-disabled cached result must not answer a default call');
+
+  // The opposite order must not leak the other way either.
+  clearManifestCache();
+  assert.equal(plugin.findCargoManifest(sub), null);
+  assert.equal(plugin.findCargoManifest(sub, { stopAtRepoBoundary: false }), manifest);
+  clearManifestCache();
 });
 
 // ---- B7: frontmatter boundary matrix ------------------------------------

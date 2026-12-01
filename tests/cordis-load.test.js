@@ -54,9 +54,18 @@ try {
 } catch {
   cordis = null;
 }
+
+// CI installs the published runtime and sets this, so a missing host module
+// fails the job instead of degrading to four silent skips.
+if (!cordis && process.env.DSH_REQUIRE_REAL_CORDIS === '1') {
+  throw new Error('DSH_REQUIRE_REAL_CORDIS=1 but @deepseek-ai/cordis did not resolve; '
+    + 'install it (npm install --no-save @deepseek-ai/cordis@4) or point NODE_PATH at a DSH install');
+}
+
 const CORDIS_SKIP = cordis
   ? false
-  : 'real @deepseek-ai/cordis is unavailable in this runtime; run with '
+  : 'real @deepseek-ai/cordis is unavailable in this runtime; install it '
+    + '(npm install --no-save @deepseek-ai/cordis@4) or run with '
     + 'ELECTRON_RUN_AS_NODE=1 and NODE_PATH=<dsh>/node_modules';
 const Context = cordis ? cordis.Context : class {};
 const Service = cordis ? cordis.Service : class {};
@@ -138,6 +147,8 @@ test('real Cordis: plugin loads with a real skills Service; apply runs; systemPr
     assert.equal(reg.path, path.resolve(__dirname, '../skills/rust-engineering-style'));
     assert.equal(typeof reg.content, 'string');
     assert.ok(reg.content.length > 0);
+    assert.ok(!reg.content.startsWith('---'),
+      'the registered body must not carry SKILL.md frontmatter');
     assert.equal(typeof reg.description, 'string');
     assert.equal(reg.description.length, 468, 'description must come from SKILL.md frontmatter (468 chars)');
 

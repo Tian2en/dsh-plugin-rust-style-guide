@@ -31,7 +31,9 @@ const manifestCache = new Map();
  * Pure-ish helper: only stats one fixed filename per directory, never walks
  * directory contents, never parses TOML, and never throws.
  *
- * Results are memoized for 5s (max 128 entries) when the real fs is used.
+ * Results are memoized for 5s (max 128 entries) when the real fs is used. The
+ * cache key carries the resolved directory AND both walk options, so a
+ * boundary-disabled or depth-capped result can never answer a default call.
  * Passing `opts.fs` bypasses the cache entirely so tests stay deterministic.
  *
  * @param {string} cwd starting directory (absolute or relative)
@@ -70,8 +72,11 @@ function findCargoManifest(cwd, options = {}) {
   }
 
   // Cache by the resolved starting directory, not by the ancestor reached at
-  // the end of the walk, so a nested cwd gets its own entry.
-  const cacheKey = current;
+  // the end of the walk, so a nested cwd gets its own entry. The two walk
+  // options are part of the key: a boundary-disabled or depth-capped result
+  // must never answer a later default call for the same directory.
+  const cacheKey = current + '\u0000' + (stopAtRepoBoundary ? 'boundary' : 'no-boundary')
+    + '\u0000' + maxDepth;
   if (useCache) {
     const cached = manifestCache.get(cacheKey);
     if (cached && Date.now() - cached.at < MANIFEST_CACHE_TTL_MS) return cached.value;
@@ -160,6 +165,13 @@ function makeLogger(ctx) {
   };
 }
 
+// One definition of "what a SKILL.md frontmatter block is": the description
+// parser and the body stripper must agree, or the registered content could keep
+// a delimiter the parser already consumed. Allow spaces/tabs after both `---`
+// delimiters and require a line break (or EOF) after the closer, so body text
+// cannot pose as a frontmatter end.
+const FRONTMATTER_BLOCK = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
 /**
  * Read the `description` field out of a SKILL.md frontmatter block.
  * Supports single-line values and folded/literal block scalars (`>` / `|`,
@@ -173,9 +185,9 @@ function parseFrontmatterDescription(markdown) {
   // A UTF-8 BOM is legal in Markdown but would otherwise hide the opening
   // delimiter from the anchored pattern below.
   const source = markdown.replace(/^\uFEFF/, '');
-  // Allow spaces/tabs after both `---` delimiters; require a line break (or
-  // EOF) after the closer so body text cannot pose as a frontmatter end.
-  const block = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
+  // A UTF-8 BOM is legal in Markdown but would otherwise hide the opening
+  // delimiter from the anchored pattern below.
+  const block = FRONTMATTER_BLOCK.exec(source);
   if (!block) return null;
 
   const body = block[1];
@@ -202,6 +214,27 @@ function parseFrontmatterDescription(markdown) {
   }
   const folded = collected.join(' ').replace(/\s+/g, ' ').trim();
   return folded || null;
+}
+
+/**
+ * Remove the leading YAML frontmatter block, delimiters included.
+ *
+ * DSH's file-based skill providers strip frontmatter before handing a body to
+ * the model (`content: parsed.body.trim()`). Handing over the raw file instead
+ * would render `name:`/`description:` as prose on every load and duplicate the
+ * metadata that is already registered alongside it.
+ *
+ * @param {string} markdown full SKILL.md source
+ * @returns {string} the body without frontmatter; the input unchanged when no
+ *   frontmatter block is present, or when the body is empty
+ */
+function stripFrontmatter(markdown) {
+  if (typeof markdown !== 'string') return markdown;
+  const source = markdown.replace(/^\uFEFF/, '');
+  const block = FRONTMATTER_BLOCK.exec(source);
+  if (!block) return markdown;
+  const body = source.slice(block[0].length).trim();
+  return body === '' ? markdown : body;
 }
 
 /**
@@ -298,6 +331,7 @@ exports.inject = ['skills'];
 // Exposed for node:test; extra exports are ignored by the Cordis plugin loader.
 exports.findCargoManifest = findCargoManifest;
 exports.parseFrontmatterDescription = parseFrontmatterDescription;
+exports.stripFrontmatter = stripFrontmatter;
 exports.loadSchemaLibrary = loadSchemaLibrary;
 
 // The loader validates a row's `config` against this schema and Plugin Manager
@@ -334,19 +368,22 @@ exports.apply = function apply(ctx, config = {}) {
   // 1. Register the progressive-disclosure skill. Tolerate a missing service
   //    and an unreadable SKILL.md (log + skip instead of throwing).
   if (ctx && ctx.skills && typeof ctx.skills.register === 'function') {
-    let content;
+    let rawContent;
     try {
-      content = fs.readFileSync(skillFile, 'utf8');
+      rawContent = fs.readFileSync(skillFile, 'utf8');
     } catch (err) {
       logger.warn('SKILL.md unreadable; skipping skill registration (code:', err && err.code, ')');
-      content = null;
+      rawContent = null;
     }
 
-    if (typeof content === 'string') {
+    if (typeof rawContent === 'string') {
       // DSH surfaces this `description` as the skill's trigger metadata, so it
       // must come from SKILL.md frontmatter (single source of truth) rather
       // than a short hardcoded string that shrinks the trigger surface.
-      const description = parseFrontmatterDescription(content) || FALLBACK_DESCRIPTION;
+      const description = parseFrontmatterDescription(rawContent) || FALLBACK_DESCRIPTION;
+      // The registered body is the prose only; the frontmatter above is the
+      // metadata channel and must not be echoed into the model's context.
+      const content = stripFrontmatter(rawContent);
       try {
         ctx.skills.register({
           name: RUST_SKILL_NAME,
