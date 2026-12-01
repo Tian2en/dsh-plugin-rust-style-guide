@@ -1,0 +1,6 @@
+# Keep the checkout byte-stable across platforms: scripts/validate.js parses
+# line-oriented frontmatter, and CRLF-only failures are not worth debugging.
+* text=auto eol=lf
+
+# Shell helper must stay executable and LF-only when materialized on Windows.
+*.sh text eol=lf

@@ -20,11 +20,37 @@ jobs:
           node-version: '20'
 
       # scripts/validate.js runs the Node test suite itself via
-      # execFileSync(process.execPath, ['--test', 'tests'], ...). Node 20 supports
-      # `node --test <dir>`; a `node tests/*.test.js` compatibility fallback lives
-      # in the script for older runners, so no separate CI step is needed.
+      # execFileSync(process.execPath, ['--test', 'tests'], ...), so there is no
+      # separate test step here. Node 20 supports `node --test <dir>`; a runner
+      # that does not is below the engines.node floor and fails the check.
       - name: Validate source, manifest and resources
         run: node scripts/validate.js
 
       - name: Check package contents
         run: npm pack --dry-run
+
+  # The validate job runs on plain Node, where @deepseek-ai/cordis cannot
+  # resolve, so its four host-contract tests skip. This job installs the
+  # published runtime and makes those skips impossible, so a host API change is
+  # caught here instead of in a user's profile.
+  host-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # cordis ships as ESM only (no `require` export condition); calling
+      # require() on it needs Node 22.12+.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install the host runtime the tests exercise
+        run: npm install --no-save --no-package-lock @deepseek-ai/cordis@4 @deepseek-ai/schemastery@3
+
+      - name: Run the full suite against the real host modules
+        env:
+          # Turns an unresolvable cordis into a failure rather than a skip.
+          DSH_REQUIRE_REAL_CORDIS: '1'
+        run: node --test tests

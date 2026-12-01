@@ -27,10 +27,10 @@ const REFERENCES = [
 // name MUST appear verbatim in the output of this run's `node --test tests/`.
 // A missing name is a hard FAIL.
 //
-// Why this exists: before it, replacing all 39 tests with empty
-// `test('trivial N', () => {})` bodies kept the total/pass-only parser green,
-// so the entire validation chain could be hollowed out while reporting 18 PASS.
-// Pinning every name means a test cannot be deleted, renamed, or emptied
+// Why this exists: before it, replacing every test with an empty
+// `test('trivial N', () => {})` body kept the total/pass-only parser green, so
+// the whole suite could be hollowed out while every check still reported PASS.
+// Pinning every name means a test cannot be deleted, renamed, or replaced
 // without failing this gate.
 //
 // Additions are still allowed (this is a "every pinned name must appear" check,
@@ -63,7 +63,8 @@ const EXPECTED_TEST_NAMES = [
   // plugin.test.js (40)
   'module exports keep the Cordis plugin shape',
   'normal registration passes a valid SkillRegistration',
-  'SKILL.md file content is passed into registration',
+  'SKILL.md body is passed into registration without its frontmatter',
+  'stripFrontmatter removes only a leading frontmatter block',
   'registered description comes from the SKILL.md frontmatter',
   'skill registration happens whether or not Config is declared',
   'ctx.skills missing does not crash',
@@ -85,6 +86,7 @@ const EXPECTED_TEST_NAMES = [
   'findCargoManifest caches results for the real fs',
   'findCargoManifest.clearCache invalidates the cache',
   'findCargoManifest with injected fs bypasses the cache',
+  'findCargoManifest cache entries are keyed by the walk options',
   'frontmatter: UTF-8 BOM is tolerated',
   'frontmatter: trailing spaces after the opening delimiter are tolerated',
   'frontmatter: |2 indented block scalar is folded',
@@ -113,8 +115,10 @@ function noteSkips(text) {
   const m = String(text).replace(/\u001b\[[0-9;]*m/g, '')
     .match(/^[ \t]*(?:ℹ|#)[ \t]+skipped[ \t]+(\d+)/m);
   if (m && Number(m[1]) > 0) {
-    warnings.push('WARN  ' + m[1] + ' real-Cordis integration test(s) skipped — ' +
-      'host-contract regressions are NOT covered by this run');
+    // Skips come from three different causes (real-Cordis host, Windows-only
+    // path cases, schemastery availability), so name the classes, not one count.
+    warnings.push('WARN  ' + m[1] + ' test(s) skipped in this run — real-Cordis host, '
+      + 'Windows-only path and schemastery-dependent cases did not execute');
   }
 }
 
@@ -163,8 +167,15 @@ check('package.json parses', () => {
 
 check('package.json V2 metadata', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.0.0', 'package.json: version must be 2.0.0, got ' + String(pkg.version));
-  assert(pkg.engines.dsh === '^0.2.3-alpha.2', 'package.json: engines.dsh changed to ' + String(pkg.engines.dsh));
+  // Shape checks, not literals: a patch release or a DSH upgrade must not
+  // require a validator edit. V2 positioning is asserted separately below.
+  assert(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version),
+    'package.json: version must be a SemVer string, got ' + String(pkg.version));
+  assert(Number(pkg.version.split('.')[0]) >= 2,
+    'package.json: version must stay on the V2 line (major >= 2), got ' + String(pkg.version));
+  assert(typeof pkg.engines.dsh === 'string'
+    && /^\^?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.engines.dsh),
+    'package.json: engines.dsh must be a caret SemVer range, got ' + String(pkg.engines.dsh));
   const description = pkg.description || '';
   assert(/\bv2\b/i.test(description), 'package.json: description must state V2 positioning');
   for (const kw of ['dsh', 'plugin', 'rust', 'skill']) {
@@ -208,10 +219,12 @@ check('inject excludes optional systemPrompt (hard-dependency regression)', () =
 
 check('SKILL.md frontmatter and character budget', () => {
   const skill = read(SKILL_FILE);
-  assert(skill.startsWith('---\n'), SKILL_FILE + ': missing frontmatter');
-  const fmEnd = skill.indexOf('\n---\n', 4);
-  assert(fmEnd > 0, SKILL_FILE + ': unterminated frontmatter');
-  assert(skill.includes('name: rust-engineering-style'), SKILL_FILE + ': missing skill name');
+  // The same shape the plugin accepts at runtime (BOM and CRLF tolerated): a
+  // checkout with autocrlf must not fail CI over line endings alone.
+  const frontmatter = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
+    .exec(skill.replace(/^\uFEFF/, ''));
+  assert(frontmatter, SKILL_FILE + ': missing or unterminated frontmatter');
+  assert(frontmatter[1].includes('name: rust-engineering-style'), SKILL_FILE + ': missing skill name');
 
   // Plan §4 L2 targets ~1000-1600 target-tokenizer tokens. An earlier
   // measurement was ~1735 tokens (6940 chars); after the usability fixes the
@@ -576,22 +589,15 @@ check('node --test tests/', () => {
     const stderr = String(e.stderr || '');
     const unsupported = /bad option:\s*--test|ERR_UNKNOWN_OPTION|unknown option/i.test(stderr);
     if (unsupported) {
-      // Node 20 supports `node --test <dir>`. Keep a compatibility fallback for
-      // older runners where only `node tests/*.test.js` can execute the files.
-      const testFiles = fs.readdirSync(testsDir).filter((f) => /\.test\.js$/.test(f)).sort();
-      assert(testFiles.length > 0, 'tests/: no *.test.js files for the fallback runner');
-      const chunks = [];
-      for (const f of testFiles) {
-        chunks.push(execFileSync(process.execPath, [path.join('tests', f)], {
-          cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000,
-        }));
-      }
-      output = chunks.join('\n');
-    } else {
-      const detail = String(e.stdout || '') + '\n' + stderr + '\n' + String(e.message || '');
-      noteSkips(detail);
-      throw new Error('tests/: node --test failed (exit ' + e.status + '): ' + detail.trim());
+      // engines.node is >=18 and every supported Node accepts `node --test
+      // <dir>`. A runner that cannot is below the declared floor: fail loudly
+      // instead of concatenating per-file summaries this parser cannot add up.
+      throw new Error('tests/: this Node cannot run `node --test <dir>` '
+        + '(requires Node >=18 per engines.node): ' + stderr.trim());
     }
+    const detail = String(e.stdout || '') + '\n' + stderr + '\n' + String(e.message || '');
+    noteSkips(detail);
+    throw new Error('tests/: node --test failed (exit ' + e.status + '): ' + detail.trim());
   }
   // Node 20's spec reporter prefixes summary lines with "ℹ"; older versions
   // use "#". Strip ANSI codes and accept either prefix.
@@ -622,7 +628,7 @@ check('node --test tests/', () => {
 
   // Every test name is pinned above, so a deleted test already fails the gate.
   // This floor is defence in depth against a wholesale rewrite of the suite.
-  assert(Number(total) >= 61, 'tests/: expected at least 61 tests, got ' + total);
+  assert(Number(total) >= 63, 'tests/: expected at least 63 tests, got ' + total);
   assert(failed === '0', 'tests/: ' + failed + ' test(s) failing');
   assert(Number(passed) > 0, 'tests/: no tests actually ran');
   // Do NOT assert an exact skipped count: Linux CI skips one extra
